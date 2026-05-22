@@ -29,12 +29,12 @@ class Idea:
     def __init__(self, 
                  keys: KeyManager,
                  work_dir: str | Path,
-                 idea_maker_model = "gpt-4o", 
-                 idea_hater_model = "o3-mini",
-                 planner_model = "gpt-4o",
-                 plan_reviewer_model = "o3-mini",
-                 orchestration_model = "gpt-4.1",
-                 formatter_model = "o3-mini",
+                 idea_maker_model = "gpt-5.4-nano", 
+                 idea_hater_model = "gpt-5.4-nano",
+                 planner_model = "gpt-5.4-nano",
+                 plan_reviewer_model = "gpt-5.4-nano",
+                 orchestration_model = "gpt-5.4-nano",
+                 formatter_model = "gpt-5.4-nano",
                 ):
         
         self.idea_maker_model = idea_maker_model

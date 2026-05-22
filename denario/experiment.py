@@ -18,16 +18,16 @@ class Experiment:
                  keys: KeyManager,
                  work_dir: str | Path,
                  involved_agents: list[str] = ['engineer', 'researcher'],
-                 engineer_model: str = "gpt-4.1",
-                 researcher_model: str = "o3-mini-2025-01-31",
-                 planner_model: str = "gpt-4o",
-                 plan_reviewer_model: str = "o3-mini",
+                 engineer_model: str = "gpt-5.4-nano",
+                 researcher_model: str = "gpt-5.4-nano",
+                 planner_model: str = "gpt-5.4-nano",
+                 plan_reviewer_model: str = "gpt-5.4-nano",
                  restart_at_step: int = -1,
                  hardware_constraints: str | None = None,
                  max_n_attempts: int = 10,
                  max_n_steps: int = 6,
-                 orchestration_model = "gpt-4.1",
-                 formatter_model = "o3-mini",
+                 orchestration_model = "gpt-5.4-nano",
+                 formatter_model = "gpt-5.4-nano",
                 ):
         
         self.engineer_model = engineer_model

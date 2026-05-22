@@ -1,0 +1,2 @@
+"""Documentation MCP server package."""
+

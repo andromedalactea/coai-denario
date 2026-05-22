@@ -277,10 +277,42 @@ def check_images_in_text(state, images):
     """
     This function checks whether the LLM has put the images in the text or not
     """
+    def _normalize_tex_underscores(text: str) -> str:
+        return re.sub(r"\\+_", "_", text)
 
-    # Check that the images are in the text
-    for key, value in images.items():
-        if value["name"] not in state['paper']['Results']:
+    results_text = state['paper']['Results']
+
+    # Collect all paths used in \includegraphics{...}
+    includegraphics_paths = set()
+    for match in re.finditer(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}", results_text):
+        includegraphics_paths.add(match.group(1).strip())
+
+    # Also keep a normalized plain-text version for resilient fallback checks.
+    # This handles escaped underscores and extension/path variations.
+    normalized_results = _normalize_tex_underscores(results_text)
+
+    for value in images.values():
+        image_name = value["name"]
+        image_stem = Path(image_name).stem
+
+        expected_tokens = {
+            image_name,
+            image_name.replace("_", r"\_"),
+            image_stem,
+        }
+
+        found = False
+        for path in includegraphics_paths:
+            normalized_path = _normalize_tex_underscores(path)
+            path_name = Path(normalized_path).name
+            path_stem = Path(path_name).stem
+
+            if path_name == image_name or path_stem == image_stem:
+                found = True
+                break
+
+        if not found and not any(token in normalized_results for token in expected_tokens):
             return False
+
     return True
 

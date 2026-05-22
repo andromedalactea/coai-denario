@@ -18,11 +18,11 @@ class Method:
                  research_idea: str,
                  keys: KeyManager,
                  work_dir: str | Path,
-                 researcher_model = "gpt-4.1-2025-04-14",
-                 planner_model = "gpt-4.1-2025-04-14",
-                 plan_reviewer_model = "o3-mini",
-                 orchestration_model = "gpt-4.1",
-                 formatter_model = "o3-mini",
+                 researcher_model = "gpt-5.4-nano",
+                 planner_model = "gpt-5.4-nano",
+                 plan_reviewer_model = "gpt-5.4-nano",
+                 orchestration_model = "gpt-5.4-nano",
+                 formatter_model = "gpt-5.4-nano",
                 ):
         
         self.researcher_model = researcher_model
