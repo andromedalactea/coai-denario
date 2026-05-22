@@ -12,7 +12,6 @@ load_dotenv(override=True, dotenv_path="/home/andromedalactea/universityDevelops
 class TeeStream:
     def __init__(self, *streams):
         self.streams = streams
-        # Keep terminal stream as primary for APIs like fileno()/isatty().
         self.primary = streams[0] if streams else None
 
     def write(self, data):
@@ -45,7 +44,6 @@ class TeeStream:
         return getattr(self.primary, "encoding", "utf-8")
 
     def __getattr__(self, name):
-        # Delegate other file-like methods/attrs to primary stream.
         if self.primary is None:
             raise AttributeError(name)
         return getattr(self.primary, name)
@@ -90,7 +88,6 @@ with tee_console_to_file(run_log_file):
     den.get_method_fast(llm="deepseek/deepseek-v4-flash", verbose=False)
     den.show_method()
 
-    # Analysis path intentionally keeps direct OpenAI models.
     den.get_results(engineer_model="gpt-5.4-nano", researcher_model="gpt-5.4-nano")
     den.show_results()
 
