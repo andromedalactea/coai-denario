@@ -3,11 +3,12 @@ import asyncio
 import time
 import os
 import shutil
+import json
 from pathlib import Path
 from PIL import Image 
 import cmbagent
 
-from .config import DEFAUL_PROJECT_NAME, INPUT_FILES, PLOTS_FOLDER, DESCRIPTION_FILE, IDEA_FILE, METHOD_FILE, RESULTS_FILE, LITERATURE_FILE
+from .config import DEFAUL_PROJECT_NAME, INPUT_FILES, PLOTS_FOLDER, DESCRIPTION_FILE, IDEA_FILE, METHOD_FILE, RESULTS_FILE, LITERATURE_FILE, DOCS_CONTEXT_FOLDER, DOCS_CONTEXT_FILE
 from .research import Research
 from .key_manager import KeyManager
 from .llm import LLM, models
@@ -19,6 +20,13 @@ from .paper_agents.agents_graph import build_graph
 from .utils import llm_parser, input_check, check_file_paths, in_notebook
 from .langgraph_agents.agents_graph import build_lg_graph
 from cmbagent import preprocess_task
+from .framework_docs_context import (
+    build_docs_requests,
+    call_docs_mcp_read_framework_documentation,
+    infer_frameworks_from_research_text,
+    render_docs_context_markdown,
+    replace_or_append_docs_context_block,
+)
 
 class Denario:
     """
@@ -276,6 +284,185 @@ class Denario:
         self.research.data_description = enhanced_text
             
         print(f"Enhanced text written to: {os.path.join(input_files_dir, DESCRIPTION_FILE)}")
+
+    def add_framework_docs_context(
+        self,
+        frameworks: list[str] | None = None,
+        max_documents_per_framework: int = 8,
+        include_catalog: bool = False,
+        timeout_seconds: int = 90,
+        strict: bool = False,
+    ) -> dict:
+        """
+        Retrieve framework documentation via docs MCP and append adapted context to data description.
+
+        This method is intended to run after the project idea is available and before `get_method()`.
+
+        Args:
+            frameworks: Explicit framework keys (e.g., `["poseidon"]`). If None, infer from current research text.
+            max_documents_per_framework: Maximum number of docs selected per framework.
+            include_catalog: Whether to include framework catalog metadata in MCP response.
+            timeout_seconds: Timeout for MCP stdio calls.
+            strict: If True, raise on MCP retrieval failures; otherwise keep data description unchanged on failure.
+
+        Returns:
+            Dictionary with request summary and artifact paths.
+        """
+
+        if self.research.data_description == "":
+            with open(os.path.join(self.project_dir, INPUT_FILES, DESCRIPTION_FILE), "r") as f:
+                self.research.data_description = f.read()
+
+        idea_text = self.research.idea.strip()
+        if idea_text == "":
+            idea_path = os.path.join(self.project_dir, INPUT_FILES, IDEA_FILE)
+            if os.path.exists(idea_path):
+                with open(idea_path, "r") as f:
+                    idea_text = f.read().strip()
+
+        methodology_text = self.research.methodology.strip()
+        if methodology_text == "":
+            method_path = os.path.join(self.project_dir, INPUT_FILES, METHOD_FILE)
+            if os.path.exists(method_path):
+                with open(method_path, "r") as f:
+                    methodology_text = f.read().strip()
+
+        research_text = "\n\n".join(
+            [
+                self.research.data_description,
+                idea_text,
+                methodology_text,
+            ]
+        ).strip()
+
+        if frameworks is None:
+            frameworks = infer_frameworks_from_research_text(research_text)
+
+        grouped_requests = build_docs_requests(
+            frameworks=frameworks,
+            research_text=research_text,
+            max_documents=max_documents_per_framework,
+        )
+        if len(grouped_requests) == 0:
+            message = "No docs requests were generated from the current research state."
+            if strict:
+                raise ValueError(message)
+            print(message)
+            return {
+                "requested_groups": [],
+                "resolved": 0,
+                "appended_chars": 0,
+                "artifacts": {},
+            }
+
+        print("Retrieving framework docs context via MCP...")
+        print(f"Framework groups: {[group['framework'] for group in grouped_requests]}")
+        for group in grouped_requests:
+            print(f" - {group['framework']}: {len(group['document_ids'])} docs")
+
+        try:
+            mcp_response = call_docs_mcp_read_framework_documentation(
+                requests=grouped_requests,
+                include_catalog=include_catalog,
+                timeout_seconds=timeout_seconds,
+            )
+        except Exception as exc:
+            if strict:
+                raise
+            print(f"Warning: failed to retrieve docs context from MCP: {exc}")
+            return {
+                "requested_groups": grouped_requests,
+                "resolved": 0,
+                "appended_chars": 0,
+                "artifacts": {},
+                "error": str(exc),
+            }
+
+        payload = mcp_response.payload
+        docs_context = render_docs_context_markdown(payload, grouped_requests)
+        updated_data_description = replace_or_append_docs_context_block(
+            self.research.data_description,
+            docs_context,
+        )
+
+        input_files_dir = os.path.join(self.project_dir, INPUT_FILES)
+        os.makedirs(input_files_dir, exist_ok=True)
+        docs_context_dir = os.path.join(input_files_dir, DOCS_CONTEXT_FOLDER)
+        os.makedirs(docs_context_dir, exist_ok=True)
+
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        request_path = os.path.join(docs_context_dir, f"mcp_request_{timestamp}.json")
+        response_path = os.path.join(docs_context_dir, f"mcp_response_{timestamp}.json")
+        report_path = os.path.join(docs_context_dir, f"docs_context_report_{timestamp}.md")
+        latest_context_path = os.path.join(docs_context_dir, DOCS_CONTEXT_FILE)
+
+        with open(request_path, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "requests": grouped_requests,
+                    "include_catalog": include_catalog,
+                    "timeout_seconds": timeout_seconds,
+                },
+                f,
+                indent=2,
+            )
+        with open(response_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        with open(report_path, "w", encoding="utf-8") as f:
+            f.write(
+                "\n".join(
+                    [
+                        "# Docs Context Retrieval Report",
+                        "",
+                        f"- Requested groups: {len(grouped_requests)}",
+                        f"- Requested docs: {sum(len(group['document_ids']) for group in grouped_requests)}",
+                        f"- Resolved docs: {payload.get('resolved', 0)}",
+                        f"- Timestamp: {timestamp}",
+                        "",
+                        "## Selected framework/doc IDs",
+                        *[
+                            f"- `{group['framework']}`: {', '.join(group['document_ids'])}"
+                            for group in grouped_requests
+                        ],
+                        "",
+                        "## Context block preview",
+                        "",
+                        docs_context[:6000] + ("\n\n[... truncated ...]\n" if len(docs_context) > 6000 else ""),
+                    ]
+                )
+            )
+        with open(latest_context_path, "w", encoding="utf-8") as f:
+            f.write(docs_context)
+
+        with open(os.path.join(input_files_dir, DESCRIPTION_FILE), "w", encoding="utf-8") as f:
+            f.write(updated_data_description)
+
+        self.research.data_description = updated_data_description
+
+        appended_chars = len(docs_context)
+        print(f"Docs context retrieved: resolved {payload.get('resolved', 0)} / requested {payload.get('requested', 0)} docs.")
+        print(f"Docs context appended chars: {appended_chars}")
+        print(f"Docs context artifacts saved in: {docs_context_dir}")
+
+        if mcp_response.stderr_tail.strip() != "":
+            stderr_log_path = os.path.join(docs_context_dir, f"mcp_stderr_{timestamp}.log")
+            with open(stderr_log_path, "w", encoding="utf-8") as f:
+                f.write(mcp_response.stderr_tail)
+        else:
+            stderr_log_path = ""
+
+        return {
+            "requested_groups": grouped_requests,
+            "resolved": payload.get("resolved", 0),
+            "appended_chars": appended_chars,
+            "artifacts": {
+                "request": request_path,
+                "response": response_path,
+                "report": report_path,
+                "context": latest_context_path,
+                "stderr": stderr_log_path,
+            },
+        }
 
     def get_idea(self,
                  mode = "fast",

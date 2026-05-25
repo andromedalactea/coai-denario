@@ -30,6 +30,7 @@ dependencies = [
   "jsonschema",
   "futurehouse-client",
   "json5",
+  "mcp[cli]",
   "pip",
 ]
 
@@ -40,6 +41,7 @@ Repository = "https://github.com/AstroPilot-AI/Denario"
 
 [project.scripts]
 denario = "denario.cli:main"
+denario-docs-mcp = "denario.mcps.docs_mcp.server:main"
 
 [project.optional-dependencies]
 app = ["denario_app>=1.0.0"]
