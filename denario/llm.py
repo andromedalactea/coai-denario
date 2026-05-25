@@ -65,6 +65,21 @@ gpt5mini = LLM(name="gpt-5-mini",
                temperature=None)
 """`gpt-5-mini` model."""
 
+gpt54nano = LLM(name="gpt-5.4-nano",
+                max_output_tokens=128000,
+                temperature=None)
+"""`gpt-5.4-nano` model."""
+
+deepseekv4flashfree = LLM(name="deepseek/deepseek-v4-flash:free",
+                          max_output_tokens=64000,
+                          temperature=0.5)
+"""`deepseek/deepseek-v4-flash:free` model (OpenRouter)."""
+
+deepseekv4flash = LLM(name="deepseek/deepseek-v4-flash",
+                      max_output_tokens=64000,
+                      temperature=0.5)
+"""`deepseek/deepseek-v4-flash` model (OpenRouter)."""
+
 claude37sonnet = LLM(name="claude-3-7-sonnet-20250219",
                      max_output_tokens=64000,
                      temperature=0)
@@ -92,6 +107,9 @@ models : Dict[str, LLM] = {
                             "gpt-4.5" : gpt45,
                             "gpt-5" : gpt5,
                             "gpt-5-mini" : gpt5mini,
+                            "gpt-5.4-nano" : gpt54nano,
+                            "deepseek/deepseek-v4-flash:free" : deepseekv4flashfree,
+                            "deepseek/deepseek-v4-flash" : deepseekv4flash,
                             "claude-3.7-sonnet" : claude37sonnet,
                             "claude-4-opus" : claude4opus,
                             "claude-4.1-opus" : claude41opus,

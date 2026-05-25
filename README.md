@@ -58,7 +58,19 @@ denario run
 
 ### Credentials 
 
-Denario makes use of LLMs from OpenAI, Claude and Gemini. See the [documentation on LLM API keys](https://denario.readthedocs.io/en/latest/llm_api_keys/apikeys/) for setup instructions.
+Denario makes use of LLMs from OpenAI, Claude, Gemini, and OpenRouter (OpenAI-compatible endpoint). See the [documentation on LLM API keys](https://denario.readthedocs.io/en/latest/llm_api_keys/apikeys/) for setup instructions.
+
+Example environment variables:
+
+```bash
+OPENAI_API_KEY=...
+OPENROUTER_API_KEY=...
+GOOGLE_API_KEY=...
+ANTHROPIC_API_KEY=...
+PERPLEXITY_API_KEY=...
+```
+
+OpenRouter models can be selected using `provider/model` names (for example `deepseek/deepseek-v4-flash:free`), while direct OpenAI models (for example `gpt-5.4-nano`) continue to use `OPENAI_API_KEY`.
 
 
 ## Get started

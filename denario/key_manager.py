@@ -6,6 +6,7 @@ class KeyManager(BaseModel):
     ANTHROPIC: str | None = ""
     GEMINI: str | None = ""
     OPENAI: str | None = ""
+    OPENROUTER: str | None = ""
     PERPLEXITY: str | None = ""
     SEMANTIC_SCHOLAR: str | None = ""
 
@@ -14,6 +15,7 @@ class KeyManager(BaseModel):
         load_dotenv()
 
         self.OPENAI           = os.getenv("OPENAI_API_KEY")
+        self.OPENROUTER       = os.getenv("OPENROUTER_API_KEY")
         self.GEMINI           = os.getenv("GOOGLE_API_KEY")
         self.ANTHROPIC        = os.getenv("ANTHROPIC_API_KEY") #not strictly needed
         self.PERPLEXITY       = os.getenv("PERPLEXITY_API_KEY") #only for citations

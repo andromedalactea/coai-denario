@@ -19,20 +19,39 @@ def preprocess_node(state: GraphState, config: RunnableConfig):
     """
 
     # set the LLM
-    if 'gemini' in state['llm']['model']:
+    model_name = state["llm"]["model"]
+    uses_openrouter = "/" in model_name
+
+    if 'gemini' in model_name:
+        if not state["keys"].GEMINI:
+            raise ValueError("Missing GOOGLE_API_KEY for Gemini model.")
         state['llm']['llm'] = ChatGoogleGenerativeAI(model=state['llm']['model'],
                                                 temperature=state['llm']['temperature'],
                                                 google_api_key=state["keys"].GEMINI)
 
-    elif any(key in state['llm']['model'] for key in ['gpt', 'o3']):
+    elif uses_openrouter:
+        if not state["keys"].OPENROUTER:
+            raise ValueError("Missing OPENROUTER_API_KEY for OpenRouter model.")
+        state['llm']['llm'] = ChatOpenAI(model=model_name,
+                                         temperature=state['llm']['temperature'],
+                                         base_url="https://openrouter.ai/api/v1",
+                                         api_key=state["keys"].OPENROUTER)
+
+    elif any(key in model_name for key in ['gpt', 'o3']):
+        if not state["keys"].OPENAI:
+            raise ValueError("Missing OPENAI_API_KEY for OpenAI model.")
         state['llm']['llm'] = ChatOpenAI(model=state['llm']['model'],
                                          temperature=state['llm']['temperature'],
                                          openai_api_key=state["keys"].OPENAI)
                     
-    elif 'claude' in state['llm']['model']  or 'anthropic' in state['llm']['model'] :
+    elif 'claude' in model_name  or 'anthropic' in model_name :
+        if not state["keys"].ANTHROPIC:
+            raise ValueError("Missing ANTHROPIC_API_KEY for Anthropic model.")
         state['llm']['llm'] = ChatAnthropic(model=state['llm']['model'],
                                             temperature=state['llm']['temperature'],
                                             anthropic_api_key=state["keys"].ANTHROPIC)
+    else:
+        raise ValueError(f"Unsupported model routing for '{model_name}'.")
     
     # set the tokens usage
     state['tokens'] = {'ti': 0, 'to': 0, 'i': 0, 'o': 0}
