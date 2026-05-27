@@ -265,8 +265,14 @@ def _replace_grouped_citations(content: str, bib_keys: List[str]) -> str:
         # sorted_keys = sorted(keys, key=extract_year)
         # return f" \\citep{{{','.join(sorted_keys)}}}"
         numbers = re.findall(r'\[(\d+)\]', match.group())  # e.g. ['1', '2', '3']
-        # Only include keys that were successfully fetched.
-        keys = [bib_keys[int(n) - 1] for n in numbers if bib_keys[int(n) - 1] is not None]
+        keys = []
+        for n in numbers:
+            idx = int(n) - 1
+            if idx < 0 or idx >= len(bib_keys):
+                continue
+            key = bib_keys[idx]
+            if key is not None:
+                keys.append(key)
         if not keys:
             return ""  # Remove citation markers if no valid keys exist.
         sorted_keys = sorted(keys, key=extract_year)

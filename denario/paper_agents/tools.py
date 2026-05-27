@@ -10,6 +10,31 @@ from .journal import LatexPresets
 from .latex_presets import journal_dict
 
 
+def _content_to_text(content) -> str:
+    """Normalize provider-specific message content payloads to plain text."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                if isinstance(item.get("text"), str):
+                    parts.append(item["text"])
+                elif isinstance(item.get("content"), str):
+                    parts.append(item["content"])
+            else:
+                parts.append(str(item))
+        return "".join(parts)
+    if isinstance(content, dict):
+        if isinstance(content.get("text"), str):
+            return content["text"]
+        if isinstance(content.get("content"), str):
+            return content["content"]
+    return str(content)
+
+
 def LLM_call(prompt, state):
     """
     This function calls the LLM and update tokens
@@ -27,7 +52,7 @@ def LLM_call(prompt, state):
     with open(state['files']['LLM_calls'], 'a') as f:
         f.write(f"{state['tokens']['i']} {state['tokens']['o']} {state['tokens']['ti']} {state['tokens']['to']}\n")
     
-    return state, message.content
+    return state, _content_to_text(message.content)
 
 
 def LLM_call_stream(prompt, state):
@@ -36,37 +61,71 @@ def LLM_call_stream(prompt, state):
     Also updates token usage tracking.
     """
     output_file_path = state['files']['f_stream']
-    
-    # Start streaming and writing/printing immediately
-    full_content = ''
-    state['tokens']['i'] = 0
-    state['tokens']['o'] = 0
-    with open(output_file_path, 'a') as f:
-        for chunk in state['llm']['llm'].stream(prompt):
-            text = chunk.content
-            f.write(text)
-            f.flush()  # Immediate file write
+    max_attempts = 3
+    retry_markers = (
+        "remoteprotocolerror",
+        "incomplete chunked read",
+        "connection",
+        "timed out",
+        "timeout",
+        "stream",
+    )
+
+    for attempt in range(1, max_attempts + 1):
+        base_ti = state['tokens']['ti']
+        base_to = state['tokens']['to']
+        full_content = ''
+        state['tokens']['i'] = 0
+        state['tokens']['o'] = 0
+
+        try:
+            with open(output_file_path, 'a') as f:
+                for chunk in state['llm']['llm'].stream(prompt):
+                    text = _content_to_text(chunk.content)
+                    f.write(text)
+                    f.flush()
+                    if state['llm']['stream_verbose']:
+                        print(text, end='', flush=True)
+                    full_content += text
+
+                    usage = chunk.usage_metadata if hasattr(chunk, 'usage_metadata') else None
+                    if usage:
+                        input_tokens = usage.get('input_tokens', 0)
+                        output_tokens = usage.get('output_tokens', 0)
+                        if output_tokens > state['llm']['max_output_tokens']:
+                            print('WARNING!! Max output tokens reached!')
+
+                        state['tokens']['ti'] += input_tokens
+                        state['tokens']['to'] += output_tokens
+                        state['tokens']['i'] += input_tokens
+                        state['tokens']['o'] += output_tokens
+                f.write('\n\n')
+
+            with open(state['files']['LLM_calls'], 'a') as f:
+                f.write(f"{state['tokens']['i']} {state['tokens']['o']} {state['tokens']['ti']} {state['tokens']['to']}\n")
+            return state, full_content
+
+        except Exception as exc:
+            # Roll back partial token increments from failed streaming attempts.
+            state['tokens']['ti'] = base_ti
+            state['tokens']['to'] = base_to
+            state['tokens']['i'] = 0
+            state['tokens']['o'] = 0
+
+            err_text = str(exc).lower()
+            can_retry = any(marker in err_text for marker in retry_markers)
+            if attempt < max_attempts and can_retry:
+                print(f"[warn] Stream attempt {attempt}/{max_attempts} failed, retrying: {exc}")
+                continue
+
+            print(f"[warn] Streaming failed, falling back to non-stream invoke: {exc}")
+            state, full_content = LLM_call(prompt, state)
+            with open(output_file_path, 'a') as f:
+                f.write(full_content)
+                f.write('\n\n')
             if state['llm']['stream_verbose']:
-                print(text, end='', flush=True)  # Immediate terminal output
-            full_content += text
-
-            # After streaming, get token usage
-            usage = chunk.usage_metadata if hasattr(chunk, 'usage_metadata') else None
-            if usage:
-                input_tokens = usage.get('input_tokens', 0)
-                output_tokens = usage.get('output_tokens', 0)
-                if output_tokens > state['llm']['max_output_tokens']:
-                    print('WARNING!! Max output tokens reached!')
-
-                state['tokens']['ti'] += input_tokens
-                state['tokens']['to'] += output_tokens
-                state['tokens']['i'] += input_tokens
-                state['tokens']['o'] += output_tokens
-        f.write('\n\n')
-    with open(state['files']['LLM_calls'], 'a') as f:
-        f.write(f"{state['tokens']['i']} {state['tokens']['o']} {state['tokens']['ti']} {state['tokens']['to']}\n")
-
-    return state, full_content
+                print(full_content, end='', flush=True)
+            return state, full_content
 
 
 

@@ -85,13 +85,24 @@ def create_work_dir(work_dir: str | Path, name: str) -> Path:
 
 def get_task_result(chat_history, name: str):
     """Get task result from chat history"""
-    
+
     for obj in chat_history[::-1]:
-        if obj['name'] == name:
-            result = obj['content']
-            break
-    task_result = result
-    return task_result
+        if not isinstance(obj, dict):
+            continue
+        if obj.get('name') == name:
+            return obj.get('content', '')
+
+    available_names = sorted(
+        {
+            item.get("name")
+            for item in chat_history
+            if isinstance(item, dict) and item.get("name")
+        }
+    )
+    raise ValueError(
+        f"Agent result '{name}' not found in chat history. "
+        f"Available agent names: {available_names}"
+    )
 
 def in_notebook():
     """Check whether the code is run from a Jupyter Notebook or not, to use different display options"""

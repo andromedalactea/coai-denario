@@ -1,6 +1,14 @@
 import re
 from pathlib import Path
-import cmbagent
+try:
+    import cmbagent  # type: ignore
+except ImportError:
+    from cmbagent import cmbagent  # type: ignore
+
+# Some local checkouts expose `cmbagent` as a namespace package where the
+# public API lives at `cmbagent.cmbagent`.
+if not hasattr(cmbagent, "deep_research"):
+    from cmbagent import cmbagent as cmbagent  # type: ignore
 
 from .key_manager import KeyManager
 from .prompts.experiment import experiment_planner_prompt, experiment_engineer_prompt, experiment_researcher_prompt
@@ -18,16 +26,16 @@ class Experiment:
                  keys: KeyManager,
                  work_dir: str | Path,
                  involved_agents: list[str] = ['engineer', 'researcher'],
-                 engineer_model: str = "gpt-5.4-nano",
-                 researcher_model: str = "gpt-5.4-nano",
-                 planner_model: str = "gpt-5.4-nano",
-                 plan_reviewer_model: str = "gpt-5.4-nano",
+                 engineer_model: str = "deepseek/deepseek-v4-flash",
+                 researcher_model: str = "deepseek/deepseek-v4-flash",
+                 planner_model: str = "deepseek/deepseek-v4-flash",
+                 plan_reviewer_model: str = "deepseek/deepseek-v4-flash",
                  restart_at_step: int = -1,
                  hardware_constraints: str | None = None,
                  max_n_attempts: int = 10,
                  max_n_steps: int = 6,
-                 orchestration_model = "gpt-5.4-nano",
-                 formatter_model = "gpt-5.4-nano",
+                 orchestration_model = "deepseek/deepseek-v4-flash",
+                 formatter_model = "deepseek/deepseek-v4-flash",
                 ):
         
         self.engineer_model = engineer_model
@@ -79,7 +87,7 @@ class Experiment:
         print(f"Restart at step: {self.restart_at_step}")
         print(f"Hardware constraints: {self.hardware_constraints}")
 
-        results = cmbagent.planning_and_control_context_carryover(data_description,
+        results = cmbagent.deep_research(data_description,
                             n_plan_reviews = 1,
                             max_n_attempts = self.max_n_attempts,
                             max_plan_steps = self.max_n_steps,
@@ -88,6 +96,9 @@ class Experiment:
                             researcher_model = self.researcher_model,
                             planner_model = self.planner_model,
                             plan_reviewer_model = self.plan_reviewer_model,
+                            idea_maker_model = self.orchestration_model,
+                            idea_hater_model = self.orchestration_model,
+                            camb_context_model = self.orchestration_model,
                             plan_instructions=self.planner_append_instructions,
                             researcher_instructions=self.researcher_append_instructions,
                             engineer_instructions=self.engineer_append_instructions,
@@ -102,15 +113,27 @@ class Experiment:
         final_context = results['final_context']
         
         try:
-            task_result = get_task_result(chat_history,'researcher_response_formatter')
-        except Exception as e:
-            raise e
+            task_result = get_task_result(chat_history, 'researcher_response_formatter')
+        except Exception:
+            attempts_used = final_context.get("n_attempts", "unknown")
+            max_attempts = final_context.get("max_n_attempts", "unknown")
+            summary = final_context.get("previous_steps_execution_summary", "")
+            task_result = (
+                "```markdown\n"
+                "# Partial Results\n\n"
+                "A final researcher-formatted report was not produced before termination.\n\n"
+                f"- Attempts used: {attempts_used}/{max_attempts}\n\n"
+                "## Latest execution summary\n\n"
+                f"{summary}\n"
+                "```"
+            )
             
         MD_CODE_BLOCK_PATTERN = r"```[ \t]*(?:markdown)[ \t]*\r?\n(.*)\r?\n[ \t]*```"
-        extracted_results = re.findall(MD_CODE_BLOCK_PATTERN, task_result, flags=re.DOTALL)[0]
+        matches = re.findall(MD_CODE_BLOCK_PATTERN, task_result, flags=re.DOTALL)
+        extracted_results = matches[0] if matches else task_result
         clean_results = re.sub(r'^<!--.*?-->\s*\n', '', extracted_results)
         self.results = clean_results
-        self.plot_paths = final_context['displayed_images']
+        self.plot_paths = final_context.get('displayed_images', [])
 
         return None
 

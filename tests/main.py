@@ -12,7 +12,6 @@ load_dotenv(override=True, dotenv_path="/home/andromedalactea/universityDevelops
 class TeeStream:
     def __init__(self, *streams):
         self.streams = streams
-        # Keep terminal stream as primary for APIs like fileno()/isatty().
         self.primary = streams[0] if streams else None
 
     def write(self, data):
@@ -80,17 +79,17 @@ with tee_console_to_file(run_log_file):
     den.set_data_description(data_description=prompt)
     den.show_data_description()
 
-    den.get_idea_fast(llm="gpt-5.4-nano", verbose=True)
+    den.get_idea_fast(llm="deepseek/deepseek-v4-flash", verbose=True)
     den.show_idea()
 
-    den.check_idea(llm="gpt-5.4-nano", verbose=True)
+    den.check_idea(llm="deepseek/deepseek-v4-flash",  verbose=True)
 
-    den.add_framework_docs_context(frameworks=["poseidon"], max_documents_per_framework=8)
+    # den.add_framework_docs_context(frameworks=["poseidon"], max_documents_per_framework=8)
 
-    den.get_method_fast(llm="gpt-5.4-nano", verbose=False)
+    den.get_method_fast(llm="deepseek/deepseek-v4-flash", verbose=False)
     den.show_method()
 
     den.get_results(engineer_model="gpt-5.4-nano", researcher_model="gpt-5.4-nano")
     den.show_results()
 
-    den.get_paper(journal=Journal.AAS, llm="gpt-5.4-nano", add_citations=False)
+    den.get_paper(journal=Journal.AAS, llm="deepseek/deepseek-v4-flash", add_citations=True)

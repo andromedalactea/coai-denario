@@ -1,6 +1,14 @@
 import re
 from pathlib import Path
-import cmbagent
+try:
+    import cmbagent  # type: ignore
+except ImportError:
+    from cmbagent import cmbagent  # type: ignore
+
+# Some local checkouts expose `cmbagent` as a namespace package where the
+# public API lives at `cmbagent.cmbagent`.
+if not hasattr(cmbagent, "deep_research"):
+    from cmbagent import cmbagent as cmbagent  # type: ignore
 
 from .key_manager import KeyManager
 from .prompts.method import method_planner_prompt, method_researcher_prompt
@@ -46,7 +54,7 @@ class Method:
             data_description: description of the data and tools to be used.
         """
 
-        results = cmbagent.planning_and_control_context_carryover(data_description,
+        results = cmbagent.deep_research(data_description,
                               n_plan_reviews = 1,
                               max_n_attempts = 4,
                               max_plan_steps = 4,
