@@ -5,7 +5,16 @@ import os
 import shutil
 from pathlib import Path
 from PIL import Image 
-import cmbagent
+
+try:
+    import cmbagent  # type: ignore
+except ImportError:
+    from cmbagent import cmbagent  # type: ignore
+
+# Some local checkouts expose `cmbagent` as a namespace package where the
+# public API lives at `cmbagent.cmbagent`.
+if not hasattr(cmbagent, "get_keywords") or not hasattr(cmbagent, "preprocess_task"):
+    from cmbagent import cmbagent as cmbagent  # type: ignore
 
 from .config import DEFAUL_PROJECT_NAME, INPUT_FILES, PLOTS_FOLDER, DESCRIPTION_FILE, IDEA_FILE, METHOD_FILE, RESULTS_FILE, LITERATURE_FILE
 from .research import Research
@@ -18,7 +27,8 @@ from .experiment import Experiment
 from .paper_agents.agents_graph import build_graph
 from .utils import llm_parser, input_check, check_file_paths, in_notebook
 from .langgraph_agents.agents_graph import build_lg_graph
-from cmbagent import preprocess_task
+
+preprocess_task = cmbagent.preprocess_task
 
 class Denario:
     """
@@ -279,13 +289,13 @@ class Denario:
 
     def get_idea(self,
                  mode = "fast",
-                 llm: LLM | str = models["gpt-5.4-nano"],
-                 idea_maker_model: LLM | str = models["gpt-5.4-nano"],
-                 idea_hater_model: LLM | str = models["gpt-5.4-nano"],
-                 planner_model: LLM | str = models["gpt-5.4-nano"],
-                 plan_reviewer_model: LLM | str = models["gpt-5.4-nano"],
-                 orchestration_model: LLM | str = models["gpt-5.4-nano"],
-                 formatter_model: LLM | str = models["gpt-5.4-nano"],
+                 llm: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 idea_maker_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 idea_hater_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 planner_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 plan_reviewer_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 orchestration_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 formatter_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                 ) -> None:
         """Generate an idea making use of the data and tools described in `data_description.md`.
 
@@ -364,7 +374,7 @@ class Denario:
         self.idea = idea
 
     def get_idea_fast(self,
-                      llm: LLM | str = models["gpt-5.4-nano"],
+                      llm: LLM | str = models["deepseek/deepseek-v4-flash"],
                       iterations: int = 4,
                       verbose=False,
                       ) -> None:
@@ -414,7 +424,7 @@ class Denario:
 
     def check_idea(self,
                    mode : str = 'semantic_scholar',
-                   llm: LLM | str = models["gpt-5.4-nano"],
+                   llm: LLM | str = models["deepseek/deepseek-v4-flash"],
                    max_iterations: int = 7,
                    verbose=False) -> str:
         """
@@ -554,12 +564,12 @@ class Denario:
         
     def get_method(self,
                    mode = "fast",
-                   llm: LLM | str = models["gpt-5.4-nano"],
-                   method_generator_model: LLM | str = models["gpt-5.4-nano"],
-                   planner_model: LLM | str = models["gpt-5.4-nano"],
-                   plan_reviewer_model: LLM | str = models["gpt-5.4-nano"],
-                   orchestration_model: LLM | str = models["gpt-5.4-nano"],
-                   formatter_model: LLM | str = models["gpt-5.4-nano"],
+                   llm: LLM | str = models["deepseek/deepseek-v4-flash"],
+                   method_generator_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                   planner_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                   plan_reviewer_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                   orchestration_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                   formatter_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                    verbose = False,
                    ) -> None:
         """
@@ -637,7 +647,7 @@ class Denario:
             f.write(methododology)
 
     def get_method_fast(self,
-                        llm: LLM | str = models["gpt-5.4-nano"],
+                        llm: LLM | str = models["deepseek/deepseek-v4-flash"],
                         verbose=False,
                         ) -> None:
         """
@@ -724,17 +734,30 @@ class Denario:
         orchestration_model = llm_parser(orchestration_model)
         formatter_model = llm_parser(formatter_model)
 
-        if self.research.data_description == "":
-            with open(os.path.join(self.project_dir, INPUT_FILES, DESCRIPTION_FILE), 'r') as f:
-                self.research.data_description = f.read()
+        def _ensure_research_field(field_name: str, filename: str, label: str) -> None:
+            current_value = getattr(self.research, field_name, "")
+            file_path = os.path.join(self.project_dir, INPUT_FILES, filename)
+            if isinstance(current_value, str) and current_value.strip():
+                # Keep workflows robust when text is already in memory but the
+                # backing markdown file was removed by an intermediate step.
+                if not os.path.exists(file_path):
+                    os.makedirs(os.path.dirname(file_path), exist_ok=True)
+                    with open(file_path, 'w') as f:
+                        f.write(current_value)
+                return
 
-        if self.research.idea == "":
-            with open(os.path.join(self.project_dir, INPUT_FILES, IDEA_FILE), 'r') as f:
-                self.research.idea = f.read()
+            try:
+                with open(file_path, 'r') as f:
+                    setattr(self.research, field_name, f.read())
+            except FileNotFoundError as exc:
+                raise FileNotFoundError(
+                    f"Missing required {label}: expected at '{file_path}'. "
+                    "Set it via the corresponding setter before calling get_results()."
+                ) from exc
 
-        if self.research.methodology == "":
-            with open(os.path.join(self.project_dir, INPUT_FILES, METHOD_FILE), 'r') as f:
-                self.research.methodology = f.read()
+        _ensure_research_field("data_description", DESCRIPTION_FILE, "data description")
+        _ensure_research_field("idea", IDEA_FILE, "idea")
+        _ensure_research_field("methodology", METHOD_FILE, "methodology")
 
         experiment = Experiment(research_idea=self.research.idea,
                                 methodology=self.research.methodology,
@@ -856,7 +879,7 @@ class Denario:
         print(f"Paper written in {minutes} min {seconds} sec.")    
 
     def referee(self,
-                llm: LLM | str = models["gpt-5.4-nano"],
+                llm: LLM | str = models["deepseek/deepseek-v4-flash"],
                 verbose=False) -> None:
         """
         Review a paper, producing a report providing feedback on the quality of the articled and aspects to be improved.

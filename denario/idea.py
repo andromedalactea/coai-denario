@@ -1,6 +1,14 @@
 import re
 from pathlib import Path
-import cmbagent
+try:
+    import cmbagent  # type: ignore
+except ImportError:
+    from cmbagent import cmbagent  # type: ignore
+
+# Some local checkouts expose `cmbagent` as a namespace package where the
+# public API lives at `cmbagent.cmbagent`.
+if not hasattr(cmbagent, "deep_research"):
+    from cmbagent import cmbagent as cmbagent  # type: ignore
 
 from .key_manager import KeyManager
 from .prompts.idea import idea_planner_prompt
@@ -29,12 +37,12 @@ class Idea:
     def __init__(self, 
                  keys: KeyManager,
                  work_dir: str | Path,
-                 idea_maker_model = "gpt-5.4-nano", 
-                 idea_hater_model = "gpt-5.4-nano",
-                 planner_model = "gpt-5.4-nano",
-                 plan_reviewer_model = "gpt-5.4-nano",
-                 orchestration_model = "gpt-5.4-nano",
-                 formatter_model = "gpt-5.4-nano",
+                 idea_maker_model = "deepseek/deepseek-v4-flash", 
+                 idea_hater_model = "deepseek/deepseek-v4-flash",
+                 planner_model = "deepseek/deepseek-v4-flash",
+                 plan_reviewer_model = "deepseek/deepseek-v4-flash",
+                 orchestration_model = "deepseek/deepseek-v4-flash",
+                 formatter_model = "deepseek/deepseek-v4-flash",
                 ):
         
         self.idea_maker_model = idea_maker_model
@@ -58,7 +66,7 @@ class Idea:
             data_description: description of the data and tools to be used.
         """
         
-        results = cmbagent.planning_and_control_context_carryover(data_description,
+        results = cmbagent.deep_research(data_description,
                               n_plan_reviews = 1,
                               max_plan_steps = 6,
                               idea_maker_model = self.idea_maker_model,

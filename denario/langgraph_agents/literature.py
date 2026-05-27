@@ -100,6 +100,9 @@ def semantic_scholar(state: GraphState, config: RunnableConfig):
             # string with paper information
             paper_str = f"""{papers_analyzed+state['literature']['num_papers']}. {title} ({year})\nAuthors: {authors}\nAbstract: {abstract}\nURL: {url}"""
 
+            arXiv_pdf = None
+            arXiv_pdf2 = None
+
             # extract arXiv link, if any
             if externalID:
                 arXiv = externalID.get("ArXiv", None)
@@ -111,7 +114,7 @@ def semantic_scholar(state: GraphState, config: RunnableConfig):
             # extract pdf link, if any
             if pdf:
                 pdf = pdf.get('url', None)
-                if pdf and pdf!=arXiv_pdf and pdf!=arXiv_pdf2:
+                if pdf and pdf != arXiv_pdf and pdf != arXiv_pdf2:
                     paper_str = f"{paper_str}\npdf: {pdf}"
             
             # put these papers in the literature.log

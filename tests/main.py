@@ -81,7 +81,7 @@ with tee_console_to_file(run_log_file):
     den.get_idea_fast(llm="deepseek/deepseek-v4-flash", verbose=True)
     den.show_idea()
 
-    den.check_idea(llm="deepseek/deepseek-v4-flash", verbose=True)
+    den.check_idea(llm="deepseek/deepseek-v4-flash",  verbose=True)
 
     # den.add_framework_docs_context(frameworks=["poseidon"], max_documents_per_framework=8)
 
@@ -91,4 +91,4 @@ with tee_console_to_file(run_log_file):
     den.get_results(engineer_model="gpt-5.4-nano", researcher_model="gpt-5.4-nano")
     den.show_results()
 
-    den.get_paper(journal=Journal.AAS, llm="deepseek/deepseek-v4-flash", add_citations=False)
+    den.get_paper(journal=Journal.AAS, llm="deepseek/deepseek-v4-flash", add_citations=True)
