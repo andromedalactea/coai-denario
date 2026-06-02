@@ -8,10 +8,6 @@ import re
 import sys
 from typing import Any
 
-from mcp import ClientSession
-from mcp.client.stdio import StdioServerParameters, stdio_client
-
-
 FRAMEWORK_SUMMARY_DOCS: dict[str, str] = {
     "poseidon": "POSEIDON_FORWARD_TUTORIALS_SUMMARIES",
     "pandexo": "PANDEXO_TUTORIALS_SUMMARIES",
@@ -65,6 +61,61 @@ POSEIDON_KEYWORD_DOCS: list[tuple[tuple[str, ...], list[str]]] = [
 class MCPToolResponse:
     payload: dict[str, Any]
     stderr_tail: str
+
+
+def _read_docs_locally(
+    requests: list[dict[str, Any]],
+    include_catalog: bool,
+) -> dict[str, Any]:
+    """Fallback path when mcp package is unavailable.
+
+    Mirrors the `read_framework_documentation` response shape produced by the
+    docs MCP tool so downstream rendering logic can stay unchanged.
+    """
+    from .mcps.docs_mcp.catalog import (
+        CatalogError,
+        framework_manifest,
+        read_document,
+    )
+
+    items: list[dict[str, Any]] = []
+    requested = 0
+    for group in requests:
+        framework = str(group.get("framework", "")).strip().lower()
+        document_ids = group.get("document_ids", [])
+        if not isinstance(document_ids, list):
+            document_ids = []
+        for document_id in document_ids:
+            requested += 1
+            entry: dict[str, Any] = {
+                "framework": framework,
+                "document_id": str(document_id),
+            }
+            try:
+                content, source_path = read_document(framework, str(document_id))
+                entry["found"] = True
+                entry["source_path"] = str(source_path)
+                entry["content_chars"] = len(content)
+                entry["content"] = content
+            except CatalogError as exc:
+                entry["found"] = False
+                entry["error"] = str(exc)
+            except Exception as exc:  # noqa: BLE001
+                entry["found"] = False
+                entry["error"] = f"Unexpected error: {exc}"
+            items.append(entry)
+
+    payload: dict[str, Any] = {
+        "tool": "read_framework_documentation",
+        "requested": requested,
+        "resolved": sum(1 for item in items if item.get("found") is True),
+        "metadata_only": False,
+        "items": items,
+        "transport": "local-fallback",
+    }
+    if include_catalog:
+        payload["frameworks"] = framework_manifest()
+    return payload
 
 
 def infer_frameworks_from_research_text(research_text: str) -> list[str]:
@@ -142,6 +193,20 @@ async def _call_docs_mcp_async(
     include_catalog: bool,
     timeout_seconds: int,
 ) -> MCPToolResponse:
+    try:
+        from mcp import ClientSession
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+    except ImportError as exc:
+        payload = _read_docs_locally(
+            requests=requests,
+            include_catalog=include_catalog,
+        )
+        stderr_tail = (
+            "MCP package unavailable; using local docs fallback. "
+            f"Original import error: {exc}"
+        )
+        return MCPToolResponse(payload=payload, stderr_tail=stderr_tail)
+
     if not requests:
         raise ValueError("At least one grouped framework request is required.")
 

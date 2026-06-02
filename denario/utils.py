@@ -39,8 +39,9 @@ def extract_file_paths(markdown_text):
         tuple: (existing_paths, missing_paths)
     """
     
-    # Pattern to match file paths in markdown bullet points
-    pattern = r'-\s*([^\n]+\.(?:csv|txt|md|py|json|yaml|yml|xml|html|css|js|ts|tsx|jsx|java|cpp|c|h|hpp|go|rs|php|rb|pl|sh|bat|sql|log))'
+    # Match only absolute Unix paths listed in markdown bullets.
+    # This avoids false positives from instructional prose and env-var placeholders.
+    pattern = r'-\s*(/[^ \n`]+\.(?:csv|txt|md|py|json|yaml|yml|xml|html|css|js|ts|tsx|jsx|java|cpp|c|h|hpp|go|rs|php|rb|pl|sh|bat|sql|log))'
     
     # Find all matches
     matches = re.findall(pattern, markdown_text, re.IGNORECASE)

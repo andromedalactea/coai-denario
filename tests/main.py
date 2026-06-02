@@ -89,7 +89,13 @@ with tee_console_to_file(run_log_file):
     den.get_method_fast(llm="deepseek/deepseek-v4-flash", verbose=False)
     den.show_method()
 
-    den.get_results(engineer_model="gpt-5.4-nano", researcher_model="gpt-5.4-nano")
+    den.get_results(engineer_model="deepseek/deepseek-v4-flash",
+                    researcher_model="deepseek/deepseek-v4-flash",
+                    planner_model="deepseek/deepseek-v4-flash",
+                    plan_reviewer_model="deepseek/deepseek-v4-flash",
+                    orchestration_model="deepseek/deepseek-v4-flash",
+                    formatter_model="deepseek/deepseek-v4-flash",
+                    )
     den.show_results()
 
     den.get_paper(journal=Journal.AAS, llm="deepseek/deepseek-v4-flash", add_citations=True)
