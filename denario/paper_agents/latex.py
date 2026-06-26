@@ -257,8 +257,8 @@ def save_paper(state: GraphState, paper_name: str):
 
     journaldict: LatexPresets = journal_dict[state['paper']['journal']]
 
-    author = "Denario"
-    affiliation = r"Anthropic, Gemini \& OpenAI servers. Planet Earth."
+    author = "COAI"
+    affiliation = ""
 
     # Drop any figure environments that reference non-existent image files
     # (e.g. filenames hallucinated by the writer) before assembling the paper.
