@@ -30,6 +30,11 @@ gemini31flashlite = LLM(name="gemini-3.1-flash-lite",
                         temperature=0.7)
 """`gemini-3.1-flash-lite` model."""
 
+gemini3flashpreview = LLM(name="gemini-3-flash-preview",
+                          max_output_tokens=65536,
+                          temperature=0.7)
+"""`gemini-3-flash-preview` model."""
+
 o3mini = LLM(name="o3-mini-2025-01-31",
              max_output_tokens=100000,
              temperature=None)
@@ -90,6 +95,11 @@ deepseekv4flash = LLM(name="deepseek/deepseek-v4-flash",
                       temperature=0.5)
 """`deepseek/deepseek-v4-flash` model (OpenRouter)."""
 
+deepseekv4pro = LLM(name="deepseek/deepseek-v4-pro",
+                    max_output_tokens=64000,
+                    temperature=0.5)
+"""`deepseek/deepseek-v4-pro` model (OpenRouter)."""
+
 claude37sonnet = LLM(name="claude-3-7-sonnet-20250219",
                      max_output_tokens=64000,
                      temperature=0)
@@ -110,6 +120,7 @@ models : Dict[str, LLM] = {
                             "gemini-2.5-flash" : gemini25flash,
                             "gemini-2.5-pro" : gemini25pro,
                             "gemini-3.1-flash-lite" : gemini31flashlite,
+                            "gemini-3-flash-preview" : gemini3flashpreview,
                             "o3-mini" : o3mini,
                             "gpt-4o" : gpt4o,
                             "gpt-4.1" : gpt41,
@@ -121,6 +132,7 @@ models : Dict[str, LLM] = {
                             "gpt-5.4-nano" : gpt54nano,
                             "deepseek/deepseek-v4-flash:free" : deepseekv4flashfree,
                             "deepseek/deepseek-v4-flash" : deepseekv4flash,
+                            "deepseek/deepseek-v4-pro" : deepseekv4pro,
                             "claude-3.7-sonnet" : claude37sonnet,
                             "claude-4-opus" : claude4opus,
                             "claude-4.1-opus" : claude41opus,

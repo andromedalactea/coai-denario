@@ -43,8 +43,10 @@ class Idea:
                  plan_reviewer_model = "deepseek/deepseek-v4-flash",
                  orchestration_model = "deepseek/deepseek-v4-flash",
                  formatter_model = "deepseek/deepseek-v4-flash",
+                 skills: list[str] | None = None,
                 ):
         
+        self.skills = skills or []
         self.idea_maker_model = idea_maker_model
         self.idea_hater_model = idea_hater_model
         self.planner_model = planner_model
@@ -77,7 +79,8 @@ class Idea:
                               work_dir = self.idea_dir,
                               api_keys = self.api_keys,
                               default_llm_model = self.orchestration_model,
-                              default_formatter_model = self.formatter_model
+                              default_formatter_model = self.formatter_model,
+                              skills = self.skills,
                              )
 
         chat_history = results['chat_history']

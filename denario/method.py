@@ -31,8 +31,10 @@ class Method:
                  plan_reviewer_model = "gpt-5.4-nano",
                  orchestration_model = "gpt-5.4-nano",
                  formatter_model = "gpt-5.4-nano",
+                 skills: list[str] | None = None,
                 ):
         
+        self.skills = skills or []
         self.researcher_model = researcher_model
         self.planner_model = planner_model
         self.plan_reviewer_model = plan_reviewer_model
@@ -66,7 +68,8 @@ class Method:
                               work_dir = self.method_dir,
                               api_keys = self.api_keys,
                               default_llm_model = self.orchestration_model,
-                              default_formatter_model = self.formatter_model
+                              default_formatter_model = self.formatter_model,
+                              skills = self.skills,
                              )
         
         chat_history = results['chat_history']

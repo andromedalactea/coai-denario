@@ -58,8 +58,14 @@ class Denario:
                  research: Research | None = None,
                  project_dir: str | None = None, 
                  clear_project_dir: bool = False,
+                 skills: list[str] | None = None,
                  ):
         
+        # Skills activated by default for every cmbagent-backed stage
+        # (idea/method/results). Individual calls can override via their own
+        # ``skills`` argument. See ``Denario.available_skills()``.
+        self.skills = list(skills) if skills else []
+
         if project_dir is None:
             project_dir = os.path.join( os.getcwd(), DEFAUL_PROJECT_NAME )
         if not os.path.exists(project_dir):
@@ -103,6 +109,30 @@ class Denario:
         """Reset Research object"""
 
         self.research = Research()
+
+    #---
+    # Skills
+    #---
+
+    @staticmethod
+    def available_skills() -> list[dict]:
+        """List the skills that can be attached to the agents.
+
+        Each entry has ``name``, ``description`` and the ``agents`` it targets.
+        Skills are reusable text capabilities (e.g. ``best_plots``) injected
+        into the relevant agents' instructions. Add a new skill by dropping a
+        Markdown file in cmbagent's ``skills/library/`` folder (or any folder
+        listed in the ``CMBAGENT_SKILLS_PATH`` environment variable).
+        """
+        return cmbagent.available_skills()
+
+    def set_skills(self, skills: list[str] | None) -> None:
+        """Set the default skills applied to all cmbagent-backed stages."""
+        self.skills = list(skills) if skills else []
+
+    def _resolve_skills(self, skills: list[str] | None) -> list[str]:
+        """Per-call override of skills, falling back to the instance default."""
+        return list(skills) if skills is not None else list(self.skills)
 
     #---
     # Setters
@@ -483,6 +513,7 @@ class Denario:
                  plan_reviewer_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                  orchestration_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                  formatter_model: LLM | str = models["deepseek/deepseek-v4-flash"],
+                 skills: list[str] | None = None,
                 ) -> None:
         """Generate an idea making use of the data and tools described in `data_description.md`.
 
@@ -507,7 +538,8 @@ class Denario:
                                   planner_model=planner_model,
                                   plan_reviewer_model=plan_reviewer_model,
                                   orchestration_model=orchestration_model,
-                                  formatter_model=formatter_model)
+                                  formatter_model=formatter_model,
+                                  skills=skills)
         else:
             raise ValueError("Mode must be either 'fast' or 'cmbagent'")
 
@@ -518,6 +550,7 @@ class Denario:
                     plan_reviewer_model: LLM | str = models["gpt-5.4-nano"],
                     orchestration_model: LLM | str = models["gpt-5.4-nano"],
                     formatter_model: LLM | str = models["gpt-5.4-nano"],
+                    skills: list[str] | None = None,
                 ) -> None:
         """Generate an idea making use of the data and tools described in `data_description.md` with the cmbagent backend.
         
@@ -549,7 +582,8 @@ class Denario:
                     plan_reviewer_model = plan_reviewer_model.name,
                     keys=self.keys,
                     orchestration_model = orchestration_model.name,
-                    formatter_model = formatter_model.name)
+                    formatter_model = formatter_model.name,
+                    skills = self._resolve_skills(skills))
         
         idea = idea.develop_idea(self.research.data_description)
         self.research.idea = idea
@@ -758,6 +792,7 @@ class Denario:
                    orchestration_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                    formatter_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                    verbose = False,
+                   skills: list[str] | None = None,
                    ) -> None:
         """
         Generate the methods to be employed making use of the data and tools described in `data_description.md` and the idea in `idea.md`.
@@ -781,7 +816,8 @@ class Denario:
                                      planner_model=planner_model,
                                      plan_reviewer_model=plan_reviewer_model,
                                      orchestration_model=orchestration_model,
-                                     formatter_model=formatter_model)
+                                     formatter_model=formatter_model,
+                                     skills=skills)
         else:
             raise ValueError("Mode must be either 'fast' or 'cmbagent'")
 
@@ -791,6 +827,7 @@ class Denario:
                             plan_reviewer_model: LLM | str = models["gpt-5.4-nano"],
                             orchestration_model: LLM | str = models["gpt-5.4-nano"],
                             formatter_model: LLM | str = models["gpt-5.4-nano"],
+                            skills: list[str] | None = None,
                             ) -> None:
         """
         Generate the methods to be employed making use of the data and tools described in `data_description.md` and the idea in `idea.md`.
@@ -823,7 +860,8 @@ class Denario:
                         planner_model=planner_model.name, 
                         plan_reviewer_model=plan_reviewer_model.name,
                         orchestration_model = orchestration_model.name,
-                        formatter_model = formatter_model.name)
+                        formatter_model = formatter_model.name,
+                        skills = self._resolve_skills(skills))
         
         methododology = method.develop_method(self.research.data_description)
         self.research.methodology = methododology
@@ -895,6 +933,7 @@ class Denario:
                     max_n_steps: int = 6,   
                     orchestration_model: LLM | str = models["gpt-5.4-nano"],
                     formatter_model: LLM | str = models["gpt-5.4-nano"],
+                    skills: list[str] | None = None,
                     ) -> None:
         """
         Compute the results making use of the methods, idea and data description.
@@ -911,6 +950,9 @@ class Denario:
             formatter_model: the LLM model to be used for the formatting of the responses of the agents.
             max_n_attempts: the maximum number of attempts to execute code within one step if the code execution fails.
             max_n_steps: the maximum number of steps in the workflow.
+            skills: names of skills to activate for this run (e.g. ``["best_plots"]``).
+                Defaults to the skills set on the Denario instance. See
+                ``Denario.available_skills()``.
         """
 
         # Get LLM instances
@@ -960,7 +1002,8 @@ class Denario:
                                 max_n_attempts=max_n_attempts,
                                 max_n_steps=max_n_steps,
                                 orchestration_model = orchestration_model.name,
-                                formatter_model = formatter_model.name)
+                                formatter_model = formatter_model.name,
+                                skills = self._resolve_skills(skills))
         
         experiment.run_experiment(self.research.data_description)
         self.research.results = experiment.results

@@ -8,6 +8,50 @@ from .prompts import fix_latex_bug_prompt
 from .tools import LLM_call, extract_latex_block, temp_file
 from .journal import LatexPresets
 from .latex_presets import journal_dict
+from ..config import INPUT_FILES, PLOTS_FOLDER
+
+
+def _figure_file_exists(graphics_path: str, plots_dir: Path) -> bool:
+    """Return True if an \\includegraphics target resolves to a real file.
+
+    The LLM sometimes invents figure filenames. We only trust paths whose
+    basename actually exists in the project's ``input_files/plots`` folder.
+    LaTeX allows omitting the extension, so we also match on stem.
+    """
+    name = os.path.basename(graphics_path.strip().strip("{}").strip())
+    if not name:
+        return False
+    candidate = plots_dir / name
+    if candidate.is_file():
+        return True
+    stem = Path(name).stem
+    return any(p.stem == stem for p in plots_dir.glob("*") if p.is_file())
+
+
+def strip_missing_figures(latex_text: str, plots_dir: Path) -> str:
+    """Remove ``figure`` environments whose included image does not exist.
+
+    This guards the compiled paper against hallucinated ``\\includegraphics``
+    references (missing files would either break compilation or render as
+    nothing), while keeping every figure that points to a real plot file.
+    """
+    if not latex_text or "\\begin{figure}" not in latex_text:
+        return latex_text
+
+    figure_pattern = re.compile(r"\\begin\{figure\*?\}.*?\\end\{figure\*?\}", re.DOTALL)
+    graphics_pattern = re.compile(r"\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}")
+
+    def _replace(match: "re.Match[str]") -> str:
+        block = match.group(0)
+        targets = graphics_pattern.findall(block)
+        if not targets:
+            return block  # nothing to verify; leave as-is
+        if all(_figure_file_exists(t, plots_dir) for t in targets):
+            return block
+        print(f"[warn] Dropping figure block with missing image(s): {targets}")
+        return ""
+
+    return figure_pattern.sub(_replace, latex_text)
 
 
 # Characters that should be escaped in BibTeX (outside math mode)
@@ -215,6 +259,16 @@ def save_paper(state: GraphState, paper_name: str):
 
     author = "Denario"
     affiliation = r"Anthropic, Gemini \& OpenAI servers. Planet Earth."
+
+    # Drop any figure environments that reference non-existent image files
+    # (e.g. filenames hallucinated by the writer) before assembling the paper.
+    plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
+    sections_with_figures = ("Introduction", "Methods", "Results", "Conclusions")
+    for _section in sections_with_figures:
+        if state['paper'].get(_section):
+            state['paper'][_section] = strip_missing_figures(
+                state['paper'][_section], plots_dir
+            )
 
     paper = rf"""\documentclass[{journaldict.layout}]{{{journaldict.article}}}
 

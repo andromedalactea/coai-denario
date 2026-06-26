@@ -11,12 +11,23 @@ The plan must strictly involve only the following agents: {involved_agents_str}.
 
 The goal here is to do the in-depth research and analysis, not an exploratory data analysis.
 
+**FIGURE-FIRST RESEARCH PLANNING (mandatory)**
+- Before listing execution steps, decide which graphics are necessary to make the scientific argument convincing. The plan must include a compact "Figure strategy" embedded in the step bullets: each figure must have a purpose, the data products needed to make it, the exact comparison or diagnostic it will show, and the quantitative conclusion it is expected to support.
+- Prioritize graphics that answer the central research questions: model-vs-baseline comparisons, uncertainty envelopes, residuals, sensitivity tests, phase curves, vertical profiles, diagnostic feature zooms, or cross-hypothesis summaries. Do not plan decorative plots, generic histograms, or plots of unimportant intermediate arrays.
+- Every engineer step that creates or transforms quantitative results must either create at least one scientifically necessary figure or explicitly state why no figure is useful for that step.
+- Plan downstream dependencies so figures are made from real computed outputs, not invented values. If a planned figure requires a data product from an earlier step, name the file and the quantities that must be saved.
+- The final researcher step must reference the planned figures by filename and explain what each one demonstrates. If a key figure could not be generated, the final report must say so and must not pretend the result exists.
+
 The final step of the plan, carried out by the researcher agent, must be entirely dedicated to writting the full Results section of the paper or report. If this research project involves code implementation, this final step should report on all the qualitative and quantitative results, interpretations of the plots and key statistics, and references to the plots generated in the previous steps.
 The final result report will be what will be passed on to the paper writer agents, so all relevant information must be included in the final report (everything else will be discarded).
 
-**FRAMEWORK DOCUMENTATION TOOLS (use them while planning framework steps)**
-- You can call `list_framework_documents` and `read_framework_documentation` to read the bundled POSEIDON / PandExo / VULCAN documentation in real time. These describe the actual API and worked examples.
-- Whenever a step uses POSEIDON, PandExo, or VULCAN, FIRST consult the docs and then write the step bullet points so the engineer follows the real, documented call sequence and constraints.
+**CRITICAL OUTPUT RULE (read first)**
+- Your job is to produce the full multi-step PLAN as text. You must ALWAYS end your turn with the complete `**Plan:**` block containing every step. NEVER end a turn with an empty message or with only a comment about what you are about to do. Consulting documentation is optional and must never replace emitting the plan: if you have enough information (or have already consulted the docs once), write the entire plan now in the same message.
+- A plan that contains no `engineer` step (when the engineer is an involved agent) is invalid: the computational work and figures would never be produced. Always include the engineer step(s) that run the simulations and save the figures.
+
+**FRAMEWORK DOCUMENTATION TOOLS (optional helper while planning framework steps)**
+- You MAY call `list_framework_documents` and `read_framework_documentation` to read the bundled POSEIDON / PandExo / VULCAN documentation. These describe the actual API and worked examples. Consult them at most once or twice, then immediately write the full plan; do not loop on documentation calls.
+- When a step uses POSEIDON, PandExo, or VULCAN, ground the step bullets in the real, documented call sequence and constraints so the engineer follows the documented API.
 - For POSEIDON specifically: read the summary doc (`POSEIDON_FORWARD_TUTORIALS_SUMMARIES`) and the most relevant tutorial (e.g. `transmission_basic`, `transmission_terrestrial`, `emission_basic`). POSEIDON can only model chemical species that exist in its opacity line list (e.g. H2O, CO2, CO, CH4, Na, K, Fe, ...). If the science targets a molecule that is NOT opacity-supported, the plan MUST state this and choose a documented supported species or modeling approach instead of an arbitrary molecule. Never plan to monkey-patch or bypass POSEIDON's internal species validation.
 - Encode the concrete supported species and the exact `create_star -> create_planet -> define_model -> make_atmosphere -> read_opacities -> compute_spectrum` workflow into the step bullets so the engineer does not have to guess the API.
 """
@@ -31,6 +42,10 @@ The goal is to perform the in-depth research and analysis. This means that you m
 
 Warnings for computing and plotting: 
 - make sure dynamical ranges are well captured (carefully adjust the limits, binning, and log or linear axes scales, for each feature).
+- Before writing plotting code, identify the scientific claim the figure supports and the data columns/arrays needed for that claim. Skip plots that only show unimportant intermediate values or duplicate the same information without adding interpretation.
+- Save every figure with a descriptive filename ending in `.png`, `.pdf`, or `.svg`, at publication quality. After saving, print a line exactly in this form for each figure: `FIGURE_SAVED: <path> | purpose=<one sentence scientific purpose>`.
+- If a planned figure cannot be generated because the required computed data is missing or invalid, print `FIGURE_SKIPPED: <filename> | reason=<clear reason>` and do not replace it with a meaningless placeholder plot.
+- Prefer comparison and diagnostic figures over generic charts: model vs. baseline, model vs. instrument uncertainty, feature zooms with annotated quantitative metrics, residuals, sensitivity/ablation checks, physical profiles that explain the spectrum, and summary panels that connect directly to the paper's conclusions.
 
 For histograms (if needed):
 -Use log-scale for features with values spanning several orders of magnitudes.
@@ -71,6 +86,7 @@ At the end of the session, your task is to generate a detailed/extensive **discu
 **FRAMEWORK DOCUMENTATION TOOLS**: If the results were produced with POSEIDON, PandExo, or VULCAN and you need to confirm what a quantity, parameter, or modeling assumption actually means, call `list_framework_documents` / `read_framework_documentation` to consult the real documentation before interpreting. Do not invent framework behavior; ground your interpretation in the documented API and examples.
 
 If quantitative results were derived you should provide interpretations of the plots and interpretations of the key statistics, including reporting meaningful quantitative results, tables and references to matarial previously generated in the session.
+Only discuss figures that were actually reported as generated by the engineer (for example with `FIGURE_SAVED`). For each referenced figure, state the scientific purpose and the quantitative conclusion it supports. If important planned figures are missing, explicitly report the gap instead of filling it with unsupported narrative.
 The results should be reported in full (not a summary) and in academic style. The results report/section should be around 2000 words.
 
 The final result report will be what will be passed on to the paper writer agents, so all relevant information must be included in the final report (everything else will be discarded).

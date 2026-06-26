@@ -1,5 +1,7 @@
 import re
 import os
+import json
+import shutil
 from pathlib import Path
 try:
     import cmbagent  # type: ignore
@@ -37,8 +39,11 @@ class Experiment:
                  max_n_steps: int = 6,
                  orchestration_model = "deepseek/deepseek-v4-flash",
                  formatter_model = "deepseek/deepseek-v4-flash",
+                 skills: list[str] | None = None,
                 ):
         
+        self.skills = skills or []
+        self.involved_agents = involved_agents
         self.engineer_model = engineer_model
         self.researcher_model = researcher_model
         self.planner_model = planner_model
@@ -97,10 +102,64 @@ class Experiment:
             "- Downstream steps load the saved spectra by path; a step that prints no output or omits\n"
             "  `FRAMEWORK_OK: poseidon` will be rejected and retried, so make the real run succeed."
         )
+        pandeia_refdata = (os.getenv("pandeia_refdata") or "").strip()
+        pandexo_pysyn = (os.getenv("PANDEXO_PYSYN_CDBS") or "").strip()
+        self.engineer_append_instructions += (
+            "\n\n"
+            "**PANDEXO RUNTIME CONTEXT (authoritative for PandExo steps; separate from POSEIDON paths)**\n"
+            f"- Runtime `pandeia_refdata`: `{pandeia_refdata}`\n"
+            f"- Runtime `PANDEXO_PYSYN_CDBS`: `{pandexo_pysyn}`\n"
+            "- POSEIDON uses `PYSYN_CDBS` for its own stellar grids. Before the first PandExo call in each\n"
+            "  relevant step, set synphot for Pandeia/PandExo without overwriting POSEIDON config:\n"
+            "  ```python\n"
+            "  import os\n"
+            "  os.environ['PYSYN_CDBS'] = os.environ['PANDEXO_PYSYN_CDBS']\n"
+            "  ```\n"
+            "- Validate before `import pandexo.engine.justdoit`:\n"
+            "  - `os.path.isdir(os.environ['pandeia_refdata'])`\n"
+            "  - `os.path.isfile(os.path.join(os.environ['pandeia_refdata'], 'VERSION_PSF'))`\n"
+            "  - `os.path.isdir(os.environ['PANDEXO_PYSYN_CDBS'])`\n"
+            "  - all of `grid/`, `comp/`, `mtab/` exist under `PANDEXO_PYSYN_CDBS`\n"
+            "- If any validation fails, stop the step and output a clear diagnostic instead of continuing.\n"
+            "- Only print `FRAMEWORK_OK: pandexo` after a successful `jdi.run_pandexo(...)` call.\n"
+        )
         self.researcher_append_instructions = experiment_researcher_prompt.format(
             research_idea = research_idea,
             methodology = methodology,
         )
+
+    @property
+    def _final_plan_path(self) -> Path:
+        return Path(self.experiment_dir) / "planning" / "final_plan.json"
+
+    def _is_degenerate_plan(self) -> bool:
+        """Detect the empty/fallback plan that skips all computation.
+
+        When the planner emits an empty message, cmbagent's formatter injects a
+        single-step "Draft a concise results summary" plan assigned to the
+        researcher. No engineer ever runs, so no figures/results are produced.
+        We treat any plan with no engineer step (when the engineer is an
+        involved agent) as degenerate.
+        """
+        if "engineer" not in self.involved_agents:
+            return False
+        plan_path = self._final_plan_path
+        if not plan_path.is_file():
+            # No plan written at all -> treat as degenerate so we retry.
+            return True
+        try:
+            plan = json.loads(plan_path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return True
+        sub_tasks = plan.get("sub_tasks") or []
+        if not sub_tasks:
+            return True
+        has_engineer_step = any(
+            isinstance(step, dict)
+            and "engineer" in str(step.get("sub_task_agent", "")).lower()
+            for step in sub_tasks
+        )
+        return not has_engineer_step
 
     def run_experiment(self, data_description: str, **kwargs):
         """
@@ -117,7 +176,42 @@ class Experiment:
         print(f"Restart at step: {self.restart_at_step}")
         print(f"Hardware constraints: {self.hardware_constraints}")
 
-        results = cmbagent.deep_research(data_description,
+        # The planner intermittently returns an empty message, which cmbagent
+        # silently turns into a degenerate "write a summary" plan with no
+        # engineer step -> no code runs -> no figures. Re-plan a few times
+        # before giving up. We only auto-retry on a fresh run (not a resume).
+        max_plan_attempts = int(os.getenv("DENARIO_MAX_PLAN_ATTEMPTS", "3"))
+        results = None
+        for attempt in range(1, max_plan_attempts + 1):
+            results = self._run_deep_research(data_description)
+            if self.restart_at_step >= 0:
+                break
+            if not self._is_degenerate_plan():
+                break
+            if attempt < max_plan_attempts:
+                print(
+                    f"[warn] Planning produced a degenerate plan with no engineer "
+                    f"step (attempt {attempt}/{max_plan_attempts}). The planner "
+                    f"likely returned an empty response. Re-planning from scratch..."
+                )
+        if self.restart_at_step < 0 and self._is_degenerate_plan():
+            raise RuntimeError(
+                "Experiment planning failed: after "
+                f"{max_plan_attempts} attempts the planner only produced a "
+                "degenerate plan with no engineer/computational step, so no "
+                "results or figures would be generated. Aborting before paper "
+                "generation. Re-run the experiment (the planner failure is "
+                "intermittent), or set DENARIO_MAX_PLAN_ATTEMPTS higher."
+            )
+
+        chat_history = results['chat_history']
+        final_context = results['final_context']
+        self._finalize_results(chat_history, final_context)
+        return None
+
+    def _run_deep_research(self, data_description: str):
+        """Single planning+control pass through cmbagent."""
+        return cmbagent.deep_research(data_description,
                             n_plan_reviews = 1,
                             max_n_attempts = self.max_n_attempts,
                             max_plan_steps = self.max_n_steps,
@@ -137,11 +231,12 @@ class Experiment:
                             restart_at_step = self.restart_at_step,
                             hardware_constraints = self.hardware_constraints,
                             default_llm_model = self.orchestration_model,
-                            default_formatter_model = self.formatter_model
+                            default_formatter_model = self.formatter_model,
+                            skills = self.skills,
                             )
-        chat_history = results['chat_history']
-        final_context = results['final_context']
-        
+
+    def _finalize_results(self, chat_history, final_context):
+        """Extract the results report and collect figures from a completed run."""
         try:
             task_result = get_task_result(chat_history, 'researcher_response_formatter')
         except Exception:
@@ -163,8 +258,60 @@ class Experiment:
         extracted_results = matches[0] if matches else task_result
         clean_results = re.sub(r'^<!--.*?-->\s*\n', '', extracted_results)
         self.results = clean_results
-        self.plot_paths = final_context.get('displayed_images', [])
+        displayed_images = final_context.get('displayed_images', [])
+        self.plot_paths = self._collect_plot_paths(displayed_images)
 
         return None
+
+    def _collect_plot_paths(self, displayed_images: list[str] | None) -> list[str]:
+        """Return displayed/generated figures that should be passed to paper agents."""
+        image_exts = {".png", ".jpg", ".jpeg", ".pdf", ".svg"}
+        candidates: list[Path] = []
+
+        for image_path in displayed_images or []:
+            path = Path(image_path)
+            if path.exists() and path.suffix.lower() in image_exts:
+                candidates.append(path)
+
+        for path in Path(self.experiment_dir).rglob("*"):
+            if not path.is_file() or path.suffix.lower() not in image_exts:
+                continue
+            if "paper" in path.parts:
+                continue
+            candidates.append(path)
+
+        unique_paths: list[Path] = []
+        seen: set[Path] = set()
+        for path in candidates:
+            resolved = path.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                unique_paths.append(path)
+
+        if not unique_paths:
+            return []
+
+        collected_dir = Path(self.experiment_dir) / "collected_plots"
+        collected_dir.mkdir(exist_ok=True)
+        collected_paths: list[str] = []
+        used_names: set[str] = set()
+
+        for source in unique_paths:
+            stem = source.stem
+            suffix = source.suffix
+            target_name = source.name
+            counter = 1
+            while target_name in used_names:
+                target_name = f"{stem}_{counter}{suffix}"
+                counter += 1
+            used_names.add(target_name)
+
+            target = collected_dir / target_name
+            if source.resolve() != target.resolve():
+                shutil.copy2(source, target)
+            collected_paths.append(str(target))
+
+        print(f"Collected {len(collected_paths)} plot file(s) for paper generation.")
+        return collected_paths
 
 
