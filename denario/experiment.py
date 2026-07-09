@@ -39,10 +39,12 @@ class Experiment:
                  max_n_steps: int = 6,
                  orchestration_model = "deepseek/deepseek-v4-flash",
                  formatter_model = "deepseek/deepseek-v4-flash",
+                 plot_reviewer_model: str | None = None,
                  skills: list[str] | None = None,
                 ):
         
         self.skills = skills or []
+        self.plot_reviewer_model = plot_reviewer_model
         self.involved_agents = involved_agents
         self.engineer_model = engineer_model
         self.researcher_model = researcher_model
@@ -169,6 +171,7 @@ class Experiment:
 
         print(f"Engineer model: {self.engineer_model}")
         print(f"Researcher model: {self.researcher_model}")
+        print(f"Plot reviewer model: {self.plot_reviewer_model}")
         print(f"Planner model: {self.planner_model}")
         print(f"Plan reviewer model: {self.plan_reviewer_model}")
         print(f"Max n attempts: {self.max_n_attempts}")
@@ -223,6 +226,7 @@ class Experiment:
                             idea_maker_model = self.orchestration_model,
                             idea_hater_model = self.orchestration_model,
                             camb_context_model = self.orchestration_model,
+                            plot_reviewer_model = self.plot_reviewer_model,
                             plan_instructions=self.planner_append_instructions,
                             researcher_instructions=self.researcher_append_instructions,
                             engineer_instructions=self.engineer_append_instructions,

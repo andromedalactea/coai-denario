@@ -10,7 +10,7 @@ import fitz  # PyMuPDF
 import cmbagent
 
 from .parameters import GraphState
-from .prompts import abstract_prompt, abstract_reflection, caption_prompt, clean_section_prompt, conclusions_prompt, introduction_prompt, introduction_reflection, keyword_prompt, methods_prompt, plot_prompt, references_prompt, refine_results_prompt, results_prompt, cmbagent_keywords_prompt
+from .prompts import abstract_prompt, abstract_reflection, caption_prompt, clean_section_prompt, conclusions_prompt, introduction_prompt, introduction_reflection, keyword_prompt, methods_prompt, plot_prompt, references_prompt, refine_results_prompt, refine_results_visual_prompt, results_prompt, cmbagent_keywords_prompt
 from .tools import json_parser3, LaTeX_checker, clean_section, extract_latex_block, LLM_call, temp_file, check_images_in_text
 from .literature import process_tex_file_with_references
 from .latex import compile_latex, save_paper, save_bib, process_bib_file, compile_tex_document, fix_latex, fix_percent
@@ -382,6 +382,54 @@ def plots_node(state: GraphState, config: RunnableConfig):
 
 
 #######################################################################################
+def _load_figure_payload(state, max_images: int = 25):
+    """Collect (name, caption, base64 image) for figures used in the paper.
+
+    Captions were produced by the vision model in ``plots_node`` and stored in
+    the ``plots_*.json`` temp files. We pair each caption with the actual image
+    bytes from the plots folder so the refine step can *see* the figures, not
+    just read their captions. Returns ``[]`` on any problem so the caller can
+    fall back to the text-only refinement.
+    """
+    try:
+        temp_dir = Path(state['files']['Temp'])
+        plots_dir = Path(
+            f"{state['files']['Folder']}/{INPUT_FILES}/{state['files']['Plots']}"
+        )
+
+        # Gather captions keyed by image filename from all plots_*.json batches.
+        captions = {}
+        for f_json in sorted(temp_dir.glob("plots_*.json")):
+            try:
+                batch = temp_file(state, f_json, 'read', json_file=True)
+            except Exception:
+                continue
+            for value in (batch or {}).values():
+                name = value.get('name')
+                if name:
+                    captions[name] = value.get('caption', '')
+
+        payload = []
+        for name, caption in captions.items():
+            img_path = plots_dir / name
+            if not img_path.is_file():
+                continue
+            try:
+                payload.append({
+                    'name': name,
+                    'caption': caption,
+                    'image': image_to_base64(img_path),
+                })
+            except Exception:
+                continue
+            if len(payload) >= max_images:
+                break
+        return payload
+    except Exception as e:
+        print(f"[visual-refine] Could not build figure payload: {e}")
+        return []
+
+
 def refine_results(state: GraphState, config: RunnableConfig):
     """
     This agent takes the results section with plots and improves it
@@ -399,6 +447,14 @@ def refine_results(state: GraphState, config: RunnableConfig):
     print('Refining results'.ljust(33,'.'), end="", flush=True)
     f_temp = Path(f"{state['files']['Temp']}/Results_refined.tex")
 
+    # Build the multimodal figure payload once so the writer can visually
+    # analyse the plots. Falls back to the text-only prompt if unavailable
+    # (e.g. non-vision model or unreadable images).
+    figure_payload = _load_figure_payload(state)
+    use_visual = bool(figure_payload)
+    if use_visual:
+        print(f'(visual: {len(figure_payload)} figs) ', end="", flush=True)
+
     # check if this has already been done
     if f_temp.exists():
         state['paper']['Results'] = temp_file(state, f_temp, 'read')
@@ -410,9 +466,22 @@ def refine_results(state: GraphState, config: RunnableConfig):
 
             print(f'{attempt} ', end="",flush=True)
         
-            # Call the LLM to refine the results section
-            PROMPT = refine_results_prompt(state)
-            state, result = LLM_call(PROMPT, state)
+            # Call the LLM to refine the results section. When figures are
+            # available and the model is vision-capable, ground the rewrite in
+            # the actual plot images; otherwise use the text-only prompt.
+            if use_visual:
+                try:
+                    PROMPT = refine_results_visual_prompt(state, figure_payload)
+                    state, result = LLM_call(PROMPT, state)
+                except Exception as e:
+                    print(f"[visual-refine] Vision call failed ({e}); "
+                          "falling back to text-only refine.", flush=True)
+                    use_visual = False
+                    PROMPT = refine_results_prompt(state)
+                    state, result = LLM_call(PROMPT, state)
+            else:
+                PROMPT = refine_results_prompt(state)
+                state, result = LLM_call(PROMPT, state)
             results = extract_latex_block(state, result, "Results")
         
             # Check LaTeX

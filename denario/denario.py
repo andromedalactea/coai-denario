@@ -933,6 +933,7 @@ class Denario:
                     max_n_steps: int = 6,   
                     orchestration_model: LLM | str = models["gpt-5.4-nano"],
                     formatter_model: LLM | str = models["gpt-5.4-nano"],
+                    plot_reviewer_model: LLM | str | None = None,
                     skills: list[str] | None = None,
                     ) -> None:
         """
@@ -950,6 +951,12 @@ class Denario:
             formatter_model: the LLM model to be used for the formatting of the responses of the agents.
             max_n_attempts: the maximum number of attempts to execute code within one step if the code execution fails.
             max_n_steps: the maximum number of steps in the workflow.
+            plot_reviewer_model: optional vision-capable LLM used to visually
+                review every generated figure for publication rendering quality.
+                When a figure is judged not acceptable (e.g. empty axes, missing
+                bars, unreadable labels, wrong scale), the step is retried like a
+                code-execution error and the engineer fixes the plotting code.
+                When ``None`` (default), the figure-quality gate is disabled.
             skills: names of skills to activate for this run (e.g. ``["best_plots"]``).
                 Defaults to the skills set on the Denario instance. See
                 ``Denario.available_skills()``.
@@ -962,6 +969,9 @@ class Denario:
         plan_reviewer_model = llm_parser(plan_reviewer_model)
         orchestration_model = llm_parser(orchestration_model)
         formatter_model = llm_parser(formatter_model)
+        plot_reviewer_model = (
+            llm_parser(plot_reviewer_model) if plot_reviewer_model is not None else None
+        )
 
         def _ensure_research_field(field_name: str, filename: str, label: str) -> None:
             current_value = getattr(self.research, field_name, "")
@@ -1003,6 +1013,10 @@ class Denario:
                                 max_n_steps=max_n_steps,
                                 orchestration_model = orchestration_model.name,
                                 formatter_model = formatter_model.name,
+                                plot_reviewer_model = (
+                                    plot_reviewer_model.name
+                                    if plot_reviewer_model is not None else None
+                                ),
                                 skills = self._resolve_skills(skills))
         
         experiment.run_experiment(self.research.data_description)

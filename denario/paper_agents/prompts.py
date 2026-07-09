@@ -313,6 +313,63 @@ In <Results> put the new Results section.
 """)
     ]
 
+def refine_results_visual_prompt(state, image_payload):
+    """Multimodal refine prompt: the writer literally *sees* every figure.
+
+    ``image_payload`` is a list of dicts with keys ``name``, ``caption`` and
+    ``image`` (base64 PNG). The figures are attached to the message so the model
+    can ground the Results narrative in what is actually plotted (curves,
+    comparisons, error bars, trends) instead of only the text report and
+    captions.
+    """
+    figure_index_lines = "\n".join(
+        f"- Figure file `{item['name']}`: {item['caption']}" for item in image_payload
+    )
+
+    content = [
+        {"type": "text", "text": rf"""You are a {state['writer']}. You are given the current Results section of a paper (LaTeX) that already contains figures, the list of figures with their captions, and the actual figure images attached below.
+
+Your task is to rewrite the Results text so that it is tightly and accurately integrated with what the figures **visually show**. You can see the images: use that. For each figure, look at the axes, units, curves, bars, markers, error bars/bands, annotated values, trends and comparisons that are actually visible, and make the prose describe and argue from those real visual features.
+
+Follow these rules:
+- **Do not remove any figures. Every figure currently in the section must remain.**
+- Reference every figure in the text using Figure \ref{{fig:...}} matching its existing label.
+- Make every quantitative or qualitative claim consistent with what is actually visible in the corresponding figure. If the text claims something the figure does not support, correct the text to match the figure.
+- Describe the salient visual content of each figure (e.g. which curve is higher, where a feature/peak/dip is, how the model compares to the baseline or to the uncertainty, the direction of a trend).
+- If a figure looks uninformative or its visible content contradicts the surrounding narrative, keep the figure but adjust the text to honestly reflect what is shown; do not invent features that are not visible.
+- Improve clarity and flow; you may reorder paragraphs/figures only if it improves the argument.
+- Do not remove technical or scientific content. Do not add citations.
+- Write the text in LaTeX. **Do not write subsection titles in capital letters**; the first letter of subsection titles should be capitalized.
+
+Figures (filename: caption):
+{figure_index_lines}
+
+Current Results section:
+{state['paper']['Results']}
+
+**Respond in exactly this format**:
+
+\begin{{Results}}
+<Results>
+\end{{Results}}
+
+In <Results> put the new, visually-grounded Results section.
+"""}
+    ]
+
+    for item in image_payload:
+        content.append({"type": "text", "text": f"Figure file: {item['name']}"})
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": f"data:image/png;base64,{item['image']}"},
+        })
+
+    return [
+        SystemMessage(content=f"""You are a {state['writer']}"""),
+        HumanMessage(content=content),
+    ]
+
+
 def conclusions_prompt(state):
 
     return [SystemMessage(content=f"""You are a {state['writer']}"""),

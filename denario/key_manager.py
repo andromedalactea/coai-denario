@@ -2,6 +2,9 @@ import os
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
+from .config import REPO_DIR
+
+
 class KeyManager(BaseModel):
     ANTHROPIC: str | None = ""
     GEMINI: str | None = ""
@@ -11,8 +14,17 @@ class KeyManager(BaseModel):
     SEMANTIC_SCHOLAR: str | None = ""
 
     def get_keys_from_env(self) -> None:
+        """Load API keys from the Denario repo ``.env`` (``coai-denario/.env``).
 
-        load_dotenv()
+        Uses ``override=False`` so an explicit shell export still wins, but we
+        no longer rely on ``load_dotenv()`` searching from the process cwd
+        (which broke when ``main.py`` was launched from the repo root).
+        """
+        env_path = REPO_DIR / ".env"
+        if env_path.is_file():
+            load_dotenv(env_path, override=False)
+        else:
+            load_dotenv(override=False)
 
         self.OPENAI           = os.getenv("OPENAI_API_KEY")
         self.OPENROUTER       = os.getenv("OPENROUTER_API_KEY")
