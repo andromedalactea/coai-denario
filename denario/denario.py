@@ -514,11 +514,13 @@ class Denario:
                  orchestration_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                  formatter_model: LLM | str = models["deepseek/deepseek-v4-flash"],
                  skills: list[str] | None = None,
-                ) -> None:
+                 top_n: int = 1,
+                 **open_coscientist_kwargs,
+                ):
         """Generate an idea making use of the data and tools described in `data_description.md`.
 
         Args:
-            mode: either "fast" or "cmbagent". Fast mode uses langgraph backend and is faster but less reliable. Cmbagent mode uses cmbagent backend and is slower but more reliable.
+            mode: ``"fast"``, ``"cmbagent"``, or ``"open_coscientist"``.
             llm: the LLM to be used for the fast mode.
             idea_maker_model: the LLM to be used for the idea maker agent.
             idea_hater_model: the LLM to be used for the idea hater agent.
@@ -526,12 +528,16 @@ class Denario:
             plan_reviewer_model: the LLM to be used for the plan reviewer agent.
             orchestration_model: the LLM to be used for the orchestration of the agents.
             formatter_model: the LLM to be used for formatting the responses of the agents.
+            top_n: for ``open_coscientist``, how many top Elo hypotheses become
+                Denario threads (default 1 = best hypothesis only).
+            **open_coscientist_kwargs: forwarded to :meth:`get_idea_open_coscientist`.
         """
 
         print(f"Generating idea with {mode} mode")
 
         if mode == "fast":
             self.get_idea_fast(llm=llm)
+            return None
         elif mode == "cmbagent":
             self.get_idea_cmagent(idea_maker_model=idea_maker_model,
                                   idea_hater_model=idea_hater_model,
@@ -540,8 +546,156 @@ class Denario:
                                   orchestration_model=orchestration_model,
                                   formatter_model=formatter_model,
                                   skills=skills)
+            return None
+        elif mode in ("open_coscientist", "opencoscientist", "coscientist"):
+            return self.get_idea_open_coscientist(top_n=top_n, **open_coscientist_kwargs)
         else:
-            raise ValueError("Mode must be either 'fast' or 'cmbagent'")
+            raise ValueError(
+                "Mode must be either 'fast', 'cmbagent', or 'open_coscientist'"
+            )
+
+    def get_idea_open_coscientist(
+        self,
+        top_n: int = 1,
+        model_name: str | None = None,
+        max_iterations: int | None = None,
+        initial_hypotheses_count: int | None = None,
+        evolution_max_count: int | None = None,
+        tools_config: str | None = None,
+        enable_literature_review: bool | None = None,
+        enable_tool_calling: bool | None = None,
+        check_mcp: bool = True,
+        verbose: bool = True,
+    ) -> list["Denario"]:
+        """Generate ideas via open-coscientist and fan out top-N Denario threads.
+
+        Runs literature-grounded hypothesis generation once, ranks by Elo, and
+        materializes the top ``top_n`` hypotheses as Denario projects:
+
+        - Rank 1 updates **this** instance (``idea.md`` + coscientist bibliography).
+        - Ranks 2..N create sibling project dirs ``{project_dir}_h{i}``.
+
+        When ``verbose=True`` (default), streams the same Rich live progress as
+        standalone open-coscientist (``examples/run.py``).
+
+        Each thread is ready for ``get_method_fast`` → ``get_results`` →
+        ``get_paper(..., citation_source="coscientist")``.
+
+        Returns:
+            List of :class:`Denario` instances (length ``top_n``), best first.
+        """
+        from .idea_open_coscientist import (
+            copy_data_description,
+            materialize_thread_artifacts,
+            run_open_coscientist,
+        )
+
+        if self.research.data_description == "":
+            desc_path = os.path.join(self.project_dir, INPUT_FILES, DESCRIPTION_FILE)
+            with open(desc_path, "r", encoding="utf-8") as f:
+                self.research.data_description = f.read()
+
+        print(
+            f"Running open-coscientist (top_n={top_n}, verbose={verbose}) — "
+            "requires Academic MCP on ACADEMIC_MCP_SERVER_URL"
+        )
+        oc_result = run_open_coscientist(
+            self.research.data_description,
+            project_dir=self.project_dir,
+            top_n=top_n,
+            model_name=model_name,
+            max_iterations=max_iterations,
+            initial_hypotheses_count=initial_hypotheses_count,
+            evolution_max_count=evolution_max_count,
+            tools_config=tools_config,
+            enable_literature_review=enable_literature_review,
+            enable_tool_calling=enable_tool_calling,
+            check_mcp=check_mcp,
+            verbose=verbose,
+        )
+
+        threads: list[Denario] = []
+        for i, hyp in enumerate(oc_result.selected):
+            if i == 0:
+                den = self
+            else:
+                sibling_dir = f"{self.project_dir}_h{i + 1}"
+                os.makedirs(sibling_dir, exist_ok=True)
+                den = Denario(project_dir=sibling_dir, skills=list(self.skills))
+                copy_data_description(self.project_dir, sibling_dir)
+                den.research.data_description = self.research.data_description
+
+            paths = materialize_thread_artifacts(
+                den.project_dir, oc_result, hypothesis_index=i
+            )
+            idea_text = Path(paths["idea_path"]).read_text(encoding="utf-8")
+            den.research.idea = idea_text
+            den.research.citation_source = "coscientist"
+            den.research.coscientist_run_dir = oc_result.run_dir or ""
+            threads.append(den)
+            elo = hyp.get("elo_rating")
+            preview = (hyp.get("text") or "").strip().replace("\n", " ")
+            if len(preview) > 160:
+                preview = preview[:157] + "..."
+            print(
+                f"  Thread {i + 1}/{len(oc_result.selected)}: "
+                f"project={den.project_dir} elo={elo}"
+            )
+            print(f"    idea.md  → {paths['idea_path']} ({len(idea_text)} chars)")
+            print(f"    bib      → {paths['bibliography']}")
+            print(f"    preview  → {preview}")
+
+        print(
+            f"Open-coscientist complete: {len(oc_result.hypotheses)} hypotheses, "
+            f"{len(threads)} Denario thread(s). "
+            f"Run folder: {oc_result.run_dir}"
+        )
+        print(
+            "Denario handoff ready: input_files/idea.md + "
+            "input_files/coscientist/{bibliography.bib,references.json,meta.json}"
+        )
+        return threads
+
+    def run_open_coscientist_threads(
+        self,
+        top_n: int = 1,
+        *,
+        llm: LLM | str = models["deepseek/deepseek-v4-flash"],
+        journal: Journal = Journal.AAS,
+        writer: str = "scientist",
+        run_methods: bool = True,
+        run_results: bool = True,
+        run_paper: bool = True,
+        **open_coscientist_kwargs,
+    ) -> list["Denario"]:
+        """Full fan-out: open-coscientist ideas → method → results → paper.
+
+        Each of the top-N threads runs the downstream Denario pipeline with
+        ``citation_source="coscientist"`` (no Perplexity).
+        """
+        threads = self.get_idea_open_coscientist(top_n=top_n, **open_coscientist_kwargs)
+        for i, den in enumerate(threads, start=1):
+            print(f"\n=== Denario thread {i}/{len(threads)}: {den.project_dir} ===")
+            if run_methods:
+                den.get_method_fast(llm=llm)
+            if run_results:
+                den.get_results(
+                    engineer_model=llm,
+                    researcher_model=llm,
+                    planner_model=llm,
+                    plan_reviewer_model=llm,
+                    orchestration_model=llm,
+                    formatter_model=llm,
+                )
+            if run_paper:
+                den.get_paper(
+                    journal=journal,
+                    llm=llm,
+                    writer=writer,
+                    add_citations=True,
+                    citation_source="coscientist",
+                )
+        return threads
 
     def get_idea_cmagent(self,
                     idea_maker_model: LLM | str = models["gpt-5.4-nano"],
@@ -1063,6 +1217,7 @@ class Denario:
                   writer: str = 'scientist',
                   cmbagent_keywords: bool = False,
                   add_citations=True,
+                  citation_source: str | None = None,
                   ) -> None:
         """
         Generate a full paper based on the files in input_files:
@@ -1088,6 +1243,10 @@ class Denario:
             writer: set the style and tone to write. E.g. astrophysicist, biologist, chemist
             cmbagent_keywords: whether to use CMBAgent to select the keywords
             add_citations: whether to add citations to the paper or not
+            citation_source: ``"perplexity"`` (retroactive arXiv search) or
+                ``"coscientist"`` (use bibliography seeded at idea generation).
+                Defaults to ``self.research.citation_source``, then auto-detects
+                ``input_files/coscientist/bibliography.bib``.
         """
         
         # Start timer
@@ -1100,6 +1259,14 @@ class Denario:
         # Build graph
         graph = build_graph(mermaid_diagram=False)
 
+        if citation_source is None:
+            citation_source = getattr(self.research, "citation_source", None) or "perplexity"
+        # Auto-promote when open-coscientist artifacts are present.
+        if citation_source != "coscientist":
+            from .idea_open_coscientist import has_coscientist_bibliography
+            if has_coscientist_bibliography(self.project_dir):
+                citation_source = "coscientist"
+
         # Initialize the state
         input_state = {
             "files":{"Folder": self.project_dir}, #name of project folder
@@ -1107,7 +1274,8 @@ class Denario:
                     "temperature": llm.temperature,
                     "max_output_tokens": llm.max_output_tokens},
             "paper":{"journal": journal, "add_citations": add_citations,
-                     "cmbagent_keywords": cmbagent_keywords},
+                     "cmbagent_keywords": cmbagent_keywords,
+                     "citation_source": citation_source},
             "keys": self.keys,
             "writer": writer,
         }

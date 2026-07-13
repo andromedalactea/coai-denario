@@ -20,6 +20,8 @@ class PAPER(TypedDict):
     journal: Journal
     add_citations: bool
     cmbagent_keywords: bool
+    # "perplexity" (default) or "coscientist" (seeded bibliography from idea gen)
+    citation_source: str
 
 # Class for Input/Output files
 class FILES(TypedDict):

@@ -32,6 +32,14 @@ dependencies = [
   "json5",
   "mcp[cli]",
   "pip",
+  "python-dotenv",
+  # open-coscientist is installed editable alongside denario in coai/.venv:
+  #   pip install -e ../coai-open-coscientist
+  # Runtime deps used by the glue layer (also pulled by open-coscientist):
+  "litellm",
+  "langchain-mcp-adapters>=0.2.1",
+  "rich",
+  "pyyaml",
 ]
 
 [project.urls]

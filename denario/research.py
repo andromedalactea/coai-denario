@@ -1,4 +1,4 @@
-from typing import List, Dict
+from typing import List, Dict, Literal
 from pydantic import BaseModel, Field
 
 class Research(BaseModel):
@@ -15,3 +15,13 @@ class Research(BaseModel):
     """The plot paths of the project."""
     keywords: Dict[str, str] | list = Field(default_factory=dict, description="The keywords describing the project")
     """The keywords describing the project."""
+    citation_source: Literal["perplexity", "coscientist"] = Field(
+        default="perplexity",
+        description="Bibliography provider for get_paper citations",
+    )
+    """Bibliography provider used by ``get_paper`` when adding citations."""
+    coscientist_run_dir: str = Field(
+        default="",
+        description="Path to the open-coscientist run folder for this project",
+    )
+    """Path to the open-coscientist run folder when idea mode is open_coscientist."""

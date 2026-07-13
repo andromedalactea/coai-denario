@@ -307,3 +307,76 @@ def _replace_references_with_cite(content: str, citations: List[str], bibtex_fil
     bibtex_file_str = bibtex_file_str.rstrip() + '\n\n' + '\n\n'.join(bib_strs)
 
     return content, bibtex_file_str
+
+
+def _parse_bib_keys(bibtex: str) -> List[str]:
+    """Extract BibTeX entry keys from a .bib string."""
+    return re.findall(r'@\w+\{([^,\s]+)\s*,', bibtex)
+
+
+def process_tex_with_fixed_bibliography(
+    text: str,
+    bibliography_bib: str,
+    *,
+    llm_invoke,
+    section_name: str = "section",
+    label_to_bibkey: dict | None = None,
+) -> Tuple[str, str]:
+    """Inject ``\\cite{}`` markers using a fixed open-coscientist bibliography.
+
+    Unlike :func:`process_tex_file_with_references`, this never calls Perplexity
+    or searches for new papers. An LLM places citations only from the provided
+    BibTeX keys.
+
+    Args:
+        text: LaTeX section body.
+        bibliography_bib: Full BibTeX string (seeded from open-coscientist).
+        llm_invoke: Callable ``(prompt: str) -> str`` that returns model text.
+        section_name: Section label for the prompt.
+        label_to_bibkey: Optional map from C1-style labels to bib keys.
+
+    Returns:
+        (updated_tex, bibliography_bib) — bibliography is returned unchanged.
+    """
+    bib_keys = _parse_bib_keys(bibliography_bib)
+    if not bib_keys:
+        return text, bibliography_bib
+
+    key_list = ", ".join(bib_keys)
+    label_hint = ""
+    if label_to_bibkey:
+        pairs = ", ".join(f"{k}->{v}" for k, v in label_to_bibkey.items())
+        label_hint = f"\nKnown label→key map (prefer these when relevant): {pairs}\n"
+
+    prompt = f"""You add scientific citations to a LaTeX {section_name} section.
+
+Rules:
+- Return the section text with \\cite{{bibkey}} inserted where a claim is supported by the provided bibliography.
+- ONLY use these BibTeX keys: {key_list}
+{label_hint}- Do NOT invent keys, DOIs, arXiv IDs, or new references.
+- Do NOT add a bibliography or \\bibliography command.
+- Do NOT rewrite scientific content; only insert citations and minimal connecting words if needed.
+- Skip tables, figures, equations, captions, and labels — never put \\cite inside them.
+- If no claim clearly matches a reference, leave that sentence unchanged.
+- Return ONLY the updated LaTeX section body (no markdown fences, no commentary).
+
+LaTeX section:
+{text}
+"""
+    updated = llm_invoke(prompt).strip()
+    # Strip accidental markdown fences.
+    if updated.startswith("```"):
+        updated = re.sub(r"^```(?:latex|tex)?\s*", "", updated)
+        updated = re.sub(r"\s*```$", "", updated)
+    # Drop any cite keys that are not in the fixed bibliography.
+    allowed = set(bib_keys)
+
+    def _filter_cite(match: re.Match) -> str:
+        keys = [k.strip() for k in match.group(1).split(",")]
+        kept = [k for k in keys if k in allowed]
+        if not kept:
+            return ""
+        return "\\cite{" + ",".join(kept) + "}"
+
+    updated = re.sub(r"\\cite\{([^}]+)\}", _filter_cite, updated)
+    return updated, bibliography_bib

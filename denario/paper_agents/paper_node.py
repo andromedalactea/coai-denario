@@ -12,9 +12,10 @@ import cmbagent
 from .parameters import GraphState
 from .prompts import abstract_prompt, abstract_reflection, caption_prompt, clean_section_prompt, conclusions_prompt, introduction_prompt, introduction_reflection, keyword_prompt, methods_prompt, plot_prompt, references_prompt, refine_results_prompt, refine_results_visual_prompt, results_prompt, cmbagent_keywords_prompt
 from .tools import json_parser3, LaTeX_checker, clean_section, extract_latex_block, LLM_call, temp_file, check_images_in_text
-from .literature import process_tex_file_with_references
+from .literature import process_tex_file_with_references, process_tex_with_fixed_bibliography
 from .latex import compile_latex, save_paper, save_bib, process_bib_file, compile_tex_document, fix_latex, fix_percent
-from ..config import INPUT_FILES
+from ..config import INPUT_FILES, COSCIENTIST_FOLDER, COSCIENTIST_BIB_FILE, COSCIENTIST_META_FILE
+from langchain_core.messages import HumanMessage
 
 
 def keywords_node(state: GraphState, config: RunnableConfig):
@@ -529,10 +530,42 @@ def check_references(state: GraphState, text: str)-> str:
     return section_text
         
 #######################################################################################
+def _resolve_citation_source(state: GraphState) -> str:
+    """Return ``coscientist`` or ``perplexity`` for this paper run."""
+    source = state.get("paper", {}).get("citation_source") or "perplexity"
+    if source == "coscientist":
+        return "coscientist"
+    # Auto-detect seeded bibliography from open-coscientist idea mode.
+    bib = Path(state["files"]["Folder"]) / INPUT_FILES / COSCIENTIST_FOLDER / COSCIENTIST_BIB_FILE
+    if bib.is_file() and bib.stat().st_size > 0:
+        return "coscientist"
+    return "perplexity"
+
+
+def _load_coscientist_bibliography(state: GraphState) -> tuple[str, dict]:
+    """Load seeded BibTeX + optional label→key map from input_files/coscientist/."""
+    import json
+
+    base = Path(state["files"]["Folder"]) / INPUT_FILES / COSCIENTIST_FOLDER
+    bib_path = base / COSCIENTIST_BIB_FILE
+    bibliography = bib_path.read_text(encoding="utf-8") if bib_path.is_file() else ""
+    label_to_key: dict = {}
+    meta_path = base / COSCIENTIST_META_FILE
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            label_to_key = meta.get("label_to_bibkey") or {}
+        except json.JSONDecodeError:
+            label_to_key = {}
+    return bibliography, label_to_key
+
+
 async def add_citations_async(state, text, section_name):
     """
-    This is the actual function that calls perplexity and gets the new text 
-    and the references.
+    Add citations to a section.
+
+    Uses open-coscientist seeded bibliography when ``citation_source`` is
+    ``coscientist``; otherwise falls back to Perplexity arXiv search.
     """
     f_temp1 = Path(f"{state['files']['Temp']}/{section_name}_w_citations.tex")
     f_temp2 = Path(f"{state['files']['Temp']}/{section_name}.bib")
@@ -543,10 +576,28 @@ async def add_citations_async(state, text, section_name):
         references = temp_file(state, f_temp2, 'read')
 
     else:
-        
-        loop = asyncio.get_event_loop()
-        func = partial(process_tex_file_with_references, text, state["keys"])
-        new_text, references = await loop.run_in_executor(None, func)
+        citation_source = _resolve_citation_source(state)
+
+        if citation_source == "coscientist":
+            bibliography, label_to_key = _load_coscientist_bibliography(state)
+
+            def _llm_invoke_msg(prompt: str) -> str:
+                _, result = LLM_call([HumanMessage(content=prompt)], state)
+                return result
+
+            # Keep LLM calls on the event-loop thread (shared token state).
+            new_text, references = process_tex_with_fixed_bibliography(
+                text,
+                bibliography,
+                llm_invoke=_llm_invoke_msg,
+                section_name=section_name,
+                label_to_bibkey=label_to_key,
+            )
+        else:
+            loop = asyncio.get_event_loop()
+            func = partial(process_tex_file_with_references, text, state["keys"])
+            new_text, references = await loop.run_in_executor(None, func)
+
         new_text = clean_section(new_text, section_name)
 
         # save temporary file
@@ -560,13 +611,21 @@ async def citations_node(state: GraphState, config: RunnableConfig):
     """
     This agent adds citations asynchronously to all main sections.
     """
-
-    print("Adding citations...")
+    citation_source = _resolve_citation_source(state)
+    print(f"Adding citations (source={citation_source})...")
 
     #sections = ['Introduction', 'Methods', 'Results', 'Conclusions']
     sections = ['Introduction', 'Methods']
-    tasks = [add_citations_async(state, state['paper'][section], section) for section in sections]
-    results = await asyncio.gather(*tasks)
+    if citation_source == "coscientist":
+        # Sequential: LLM citation placement shares mutable token state.
+        results = []
+        for section in sections:
+            results.append(
+                await add_citations_async(state, state['paper'][section], section)
+            )
+    else:
+        tasks = [add_citations_async(state, state['paper'][section], section) for section in sections]
+        results = await asyncio.gather(*tasks)
 
     # Deduplicate full BibTeX entries
     bib_entries_set = set()
@@ -581,10 +640,19 @@ async def citations_node(state: GraphState, config: RunnableConfig):
         for entry in entries:
             clean_entry = entry.strip()
             if clean_entry and clean_entry not in bib_entries_set:
+                bib_entries_set.add(clean_entry)
                 bib_entries_list.append(clean_entry)
 
-    # Save all combined deduplicated BibTeX entries as a single string
-    state['paper']['References'] = "\n\n".join(bib_entries_list)
+    # For coscientist mode, prefer the full seeded bibliography even if a
+    # section-level pass returned a subset / empty string.
+    if citation_source == "coscientist":
+        seeded, _ = _load_coscientist_bibliography(state)
+        if seeded.strip():
+            state['paper']['References'] = seeded.strip()
+        else:
+            state['paper']['References'] = "\n\n".join(bib_entries_list)
+    else:
+        state['paper']['References'] = "\n\n".join(bib_entries_list)
 
     # save paper and bibliography
     save_paper(state, state['files']['Paper_v3'])
