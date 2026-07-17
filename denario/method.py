@@ -31,6 +31,7 @@ class Method:
                  plan_reviewer_model = "gpt-5.4-nano",
                  orchestration_model = "gpt-5.4-nano",
                  formatter_model = "gpt-5.4-nano",
+                 engineer_model = None,
                  skills: list[str] | None = None,
                 ):
         
@@ -40,6 +41,10 @@ class Method:
         self.plan_reviewer_model = plan_reviewer_model
         self.orchestration_model = orchestration_model
         self.formatter_model = formatter_model
+        # Default engineer to the same model as the researcher so mixed
+        # OpenRouter/OpenAI stacks don't leave a stale OpenRouter base_url on
+        # the engineer when only orchestration uses DeepSeek.
+        self.engineer_model = engineer_model or researcher_model
         self.api_keys = keys
 
         self.method_dir = create_work_dir(work_dir, "method")
@@ -61,6 +66,7 @@ class Method:
                               max_n_attempts = 4,
                               max_plan_steps = 4,
                               researcher_model = self.researcher_model,
+                              engineer_model = self.engineer_model,
                               planner_model = self.planner_model,
                               plan_reviewer_model = self.plan_reviewer_model,
                               plan_instructions = self.planner_append_instructions,

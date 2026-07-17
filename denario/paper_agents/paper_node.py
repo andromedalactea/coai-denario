@@ -13,8 +13,8 @@ from .parameters import GraphState
 from .prompts import abstract_prompt, abstract_reflection, caption_prompt, clean_section_prompt, conclusions_prompt, introduction_prompt, introduction_reflection, keyword_prompt, methods_prompt, plot_prompt, references_prompt, refine_results_prompt, refine_results_visual_prompt, results_prompt, cmbagent_keywords_prompt
 from .tools import json_parser3, LaTeX_checker, clean_section, extract_latex_block, LLM_call, temp_file, check_images_in_text
 from .literature import process_tex_file_with_references, process_tex_with_fixed_bibliography
-from .latex import compile_latex, save_paper, save_bib, process_bib_file, compile_tex_document, fix_latex, fix_percent
-from ..config import INPUT_FILES, COSCIENTIST_FOLDER, COSCIENTIST_BIB_FILE, COSCIENTIST_META_FILE
+from .latex import compile_latex, save_paper, save_bib, process_bib_file, compile_tex_document, fix_latex, fix_percent, normalize_includegraphics_paths
+from ..config import INPUT_FILES, PLOTS_FOLDER, COSCIENTIST_FOLDER, COSCIENTIST_BIB_FILE, COSCIENTIST_META_FILE
 from langchain_core.messages import HumanMessage
 
 
@@ -456,9 +456,12 @@ def refine_results(state: GraphState, config: RunnableConfig):
     if use_visual:
         print(f'(visual: {len(figure_payload)} figs) ', end="", flush=True)
 
+    refine_compiled = False
+
     # check if this has already been done
     if f_temp.exists():
         state['paper']['Results'] = temp_file(state, f_temp, 'read')
+        refine_compiled = True
 
     else:
 
@@ -494,17 +497,44 @@ def refine_results(state: GraphState, config: RunnableConfig):
             # Check that all references are done properly
             state['paper']['Results'] = check_references(state, section_text)
 
+            # Restore figure paths before compile (LLM often shortens them).
+            plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
+            state['paper']['Results'] = normalize_includegraphics_paths(
+                state['paper']['Results'], plots_dir
+            )
+
             # save temporary file
             temp_file(state, f_temp, 'write', state['paper']['Results'])
 
             # try to compile the paper
             if compile_tex_document(state, f_temp, state['files']['Temp']):
+                refine_compiled = True
                 break
             else:
                 state['latex']['section_to_fix'] = "Results"
                 state, fixed = fix_latex(state, f_temp)
                 if fixed:
+                    # fix_latex may have re-broken paths; normalize again.
+                    state['paper']['Results'] = normalize_includegraphics_paths(
+                        state['paper']['Results'], plots_dir
+                    )
+                    temp_file(state, f_temp, 'write', state['paper']['Results'])
+                    refine_compiled = True
                     break
+
+    # Always normalize before saving v2, including cached temp Results.
+    plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
+    state['paper']['Results'] = normalize_includegraphics_paths(
+        state['paper']['Results'], plots_dir
+    )
+    temp_file(state, f_temp, 'write', state['paper']['Results'])
+
+    if not refine_compiled:
+        print(
+            "\n[warn] refine_results: all compile/fix attempts failed; "
+            "saving v2 after path normalization — figures may still be broken.",
+            flush=True,
+        )
 
     # print some information
     minutes, seconds = divmod(time.time()-state['time']['start'], 60)

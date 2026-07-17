@@ -11,6 +11,7 @@ The goal of the task is to write a plan that will be used to generate a detailed
 - This can be done in multiple steps. 
 - The focus should be strictly on the methods and workflow for this specific project to be performed. **Do not include** any discussion of future directions, future work, project extensions, or limitations.
 - The description should be written as if it were a senior researcher explaining to her research assistant how to perform the research necessary for this project.
+- Prefer a compact cascade (env validation → early figures → framework spectra → observability) rather than vague multi-page prose.
 
 The final step of the plan must be entirely dedicated to writing the full Methodology description.
 
@@ -30,6 +31,12 @@ The goal of the task is to develop a detailed methodology that will be used to c
 
 The designed methodology should focus on describing the research and analysis that will be performed.
 
+**BEST-RUN METHOD CONTRACT (mandatory when spectral frameworks are in scope)**
+- Prefer a tiered cascade: env/path validation → early diagnostic figure → POSEIDON (or Photochem) → PandExo → synthesis.
+- Include **literal API skeletons** (copy-pasteable call sequences) for POSEIDON and PandExo when used, e.g. `create_star` → `create_planet` → `define_model` → `make_atmosphere` → `read_opacities` → `compute_spectrum`, and `jdi.run_pandexo`. State expected array shapes.
+- Name the exact figure filenames the experiment should save (e.g. `Fig_H1_spectrum.png`, `fig2b_pandexo.png`) and require `FIGURE_SAVED: … | purpose=…` plus `FRAMEWORK_OK: poseidon` / `FRAMEWORK_OK: pandexo` after real framework calls (never fallback markers when packages are installed).
+- Keep the methodology concrete and executable; avoid vague prose that forces the engineer to invent APIs.
+
 The full methodology description should be written in markdown format and include all the details of the designed methodology.
-It should be roughly 500 words long.
+It should be roughly 500–800 words long (API skeletons may make it slightly longer).
 """

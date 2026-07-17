@@ -4,6 +4,11 @@ By default this always starts a **clean run from scratch** (new project dir +
 full open-coscientist idea generation). Resume only when you explicitly pass
 ``--resume``.
 
+Idea context: loads ``technosignatures_iaus404.md`` and embeds **1–2 random
+consecutive talks** from ``00_COMBINED_PLAYLIST.md`` into ``data_description`` /
+OC ``research_goal`` (compact symposium grounding, not a large playlist dump).
+Literature retrieval stays inside open-coscientist.
+
 Prerequisites:
   - Academic MCP running on ACADEMIC_MCP_SERVER_URL (default :8889)
     (only needed for a fresh idea run; not needed when ``--resume`` is used)
@@ -14,17 +19,24 @@ Usage:
   source /home/andromedalactea/universityDevelops/thesis/coai/scripts/activate_coai.sh --check-mcp
 
   # Fresh full pipeline (default)
-  python coai-denario/tests/main_open_coscientist.py
+  python3 coai-denario/tests/main_open_coscientist.py
 
   # Resume an existing project (skip open-coscientist if idea.md exists)
-  python coai-denario/tests/main_open_coscientist.py --resume /path/to/oc_1783641246
+  python3 coai-denario/tests/main_open_coscientist.py --resume /path/to/oc_1783641246
 
   # Idea only (stop after open-coscientist)
-  python coai-denario/tests/main_open_coscientist.py --idea-only
+  python3 coai-denario/tests/main_open_coscientist.py --idea-only
 
 Env (coai-denario/.env) still controls OC hyperparameters, TOP_N, etc.
 ``RESUME_PROJECT_DIR`` in .env is ignored unless you pass ``--resume``
 (optionally with no path to use that env value).
+
+IAU404 context env (optional):
+  IAU404_MAX_VIDEOS            default 2 (hard-capped at 1–2 talks)
+  IAU404_MAX_CHARS_PER_VIDEO   default 24000 (truncate outlier-long talks)
+  IAU404_CHUNK_INDEX           pin a window (0-based) instead of random
+  IAU404_CHUNK_SEED            reproducible random window
+  IAU404_PROMPT_FILE / IAU404_CONTEXT_FILE  override paths
 """
 from __future__ import annotations
 
@@ -37,10 +49,13 @@ from pathlib import Path
 
 from denario import Denario, Journal
 from denario.config import INPUT_FILES, IDEA_FILE, METHOD_FILE, RESULTS_FILE
+from denario.iau404_context import load_iau404_research_goal, write_chunk_meta
 from denario.idea_open_coscientist import has_coscientist_bibliography, load_coscientist_meta
+from denario.runtime_preflight import run_framework_preflight
 from dotenv import load_dotenv
 
 DENARIO_ROOT = Path("/home/andromedalactea/universityDevelops/thesis/coai/coai-denario")
+COAI_ROOT = DENARIO_ROOT.parent
 load_dotenv(override=True, dotenv_path=str(DENARIO_ROOT / ".env"))
 
 DEFAULT_LLM = "deepseek/deepseek-v4-flash"
@@ -49,7 +64,12 @@ DEFAULT_LLM = "deepseek/deepseek-v4-flash"
 VISION_LLM = os.getenv("VISION_LLM", "gemini-3-flash-preview")
 TOP_N = int(os.getenv("DENARIO_OC_TOP_N", "1"))
 DENARIO_VERBOSE = os.getenv("DENARIO_VERBOSE", "1").lower() in {"1", "true", "yes"}
-
+# Print full data_description only when debugging (IAU404 chunks are huge).
+SHOW_FULL_DATA_DESCRIPTION = os.getenv("SHOW_FULL_DATA_DESCRIPTION", "0").lower() in {
+    "1",
+    "true",
+    "yes",
+}
 
 class TeeStream:
     def __init__(self, *streams):
@@ -109,6 +129,32 @@ def _stage(msg: str) -> None:
     print("\n" + "=" * 72)
     print(f"[denario] {msg}")
     print("=" * 72 + "\n", flush=True)
+
+
+def _results_are_partial(results_path: Path) -> bool:
+    """True when results.md is a Partial Results diagnostic, not a real report."""
+    if not results_path.is_file() or results_path.stat().st_size <= 0:
+        return True
+    try:
+        text = results_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    low = text.lower()
+    return (
+        "# partial results" in low
+        or "was not produced before termination" in low
+        or "researcher-formatted report was not produced" in low
+    )
+
+
+def _log_error(stage: str, message: str, *, level: str = "error", **extra) -> None:
+    try:
+        from cmbagent.utils.error_log import log_run_event
+
+        log_run_event(stage, message, level=level, extra=extra or None)
+    except Exception:
+        tag = "[error]" if level == "error" else f"[{level}]"
+        print(f"{tag} stage={stage} msg={message}", flush=True)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -176,9 +222,18 @@ def main() -> None:
         os.makedirs(project_dir, exist_ok=True)
 
     run_log_file = os.path.join(project_dir, "run_console.log")
+    error_log_file = os.path.join(project_dir, "run_errors.jsonl")
+    os.environ["COAI_ERROR_LOG"] = error_log_file
+    try:
+        from cmbagent.utils.error_log import set_error_log_path
+
+        set_error_log_path(error_log_file)
+    except Exception:
+        pass
 
     with tee_console_to_file(run_log_file):
         print(f"[log] Streaming console output to: {run_log_file}")
+        print(f"[log] Structured errors → {error_log_file}")
         print(
             f"[config] TOP_N={TOP_N} IDEA_ONLY={idea_only} "
             f"DENARIO_VERBOSE={DENARIO_VERBOSE} LLM={DEFAULT_LLM}"
@@ -189,14 +244,10 @@ def main() -> None:
         else:
             print("[config] mode=FRESH (clean run from scratch)")
 
+        _stage("POSEIDON / PandExo runtime preflight")
+        run_framework_preflight(repo_root=COAI_ROOT, fail_hard_on_poseidon=True)
+
         den = Denario(project_dir=project_dir)
-
-        prompt_path = DENARIO_ROOT / "develop-eggs" / "prompts" / "astrobiology.md"
-        with open(prompt_path, "r", encoding="utf-8") as file:
-            prompt = file.read()
-
-        den.set_data_description(data_description=prompt)
-        den.show_data_description()
 
         idea_path = Path(project_dir) / INPUT_FILES / IDEA_FILE
         resume_idea = (
@@ -229,8 +280,44 @@ def main() -> None:
                     "[resume] No idea.md found in project — running open-coscientist fresh "
                     f"into {project_dir}"
                 )
+
+            _stage("Load IAU404 prompt + 1–2 random consecutive talks")
+            loaded = load_iau404_research_goal()
+            meta_path = write_chunk_meta(project_dir, loaded)
+            chunk = loaded.chunk
+            n_videos = chunk.video_end - chunk.video_start
+            print(f"[iau404] prompt={loaded.prompt_file}")
+            print(f"[iau404] context={loaded.context_file}")
+            print(
+                f"[iau404] selected window {chunk.index + 1}/{chunk.num_chunks} "
+                f"(video_count={n_videos}, talks {chunk.video_start + 1}–{chunk.video_end}, "
+                f"{chunk.char_count} chars ≈{chunk.char_count // 4} tokens, "
+                f"seed={loaded.seed})"
+            )
+            if n_videos > 2:
+                print(
+                    f"[error] stage=iau404 msg=video_count={n_videos} exceeds hard cap of 2"
+                )
+            print(f"[iau404] chunk meta → {meta_path}")
+            for title in chunk.titles:
+                print(f"[iau404]   • {title}")
+            print(
+                f"[iau404] research_goal total chars={len(loaded.research_goal)} "
+                "(prompt + compact transcript sample)"
+            )
+
+            den.set_data_description(data_description=loaded.research_goal)
+            if SHOW_FULL_DATA_DESCRIPTION:
+                den.show_data_description()
+            else:
+                print(
+                    "[iau404] Skipping full data_description dump "
+                    "(set SHOW_FULL_DATA_DESCRIPTION=1 to print)."
+                )
+
             _stage("Open Coscientist idea generation (live Rich logs)")
             # Skips den.check_idea() — literature is already part of the OC run.
+            # IAU404 chunk is symposium inspiration; OC literature node handles papers.
             threads = den.get_idea(mode="open_coscientist", top_n=TOP_N)
             for t in threads:
                 t.show_idea()
@@ -250,38 +337,74 @@ def main() -> None:
             skip_existing = bool(resume_project_dir)
 
             if skip_existing and methods_path.is_file() and methods_path.stat().st_size > 0:
-                print(f"[resume] Skipping get_method_fast — found {methods_path}")
+                print(f"[resume] Skipping get_method (cmbagent) — found {methods_path}")
                 thread.set_all()
                 thread.show_method()
             else:
-                _stage("get_method_fast")
-                thread.get_method_fast(llm=DEFAULT_LLM, verbose=DENARIO_VERBOSE)
-                thread.show_method()
-
-            if skip_existing and results_path.is_file() and results_path.stat().st_size > 0:
-                print(f"[resume] Skipping get_results — found {results_path}")
-                thread.set_all()
-                thread.show_results()
-            else:
-                _stage("get_results")
-                thread.get_results(
-                    engineer_model=DEFAULT_LLM,
-                    researcher_model=DEFAULT_LLM,
+                _stage("get_method (cmbagent)")
+                thread.get_method(
+                    mode="cmbagent",
+                    method_generator_model=DEFAULT_LLM,
                     planner_model=DEFAULT_LLM,
                     plan_reviewer_model=DEFAULT_LLM,
                     orchestration_model=DEFAULT_LLM,
                     formatter_model=DEFAULT_LLM,
                 )
+                thread.show_method()
+
+            if skip_existing and results_path.is_file() and results_path.stat().st_size > 0:
+                if _results_are_partial(results_path):
+                    print(
+                        f"[resume] Found Partial Results at {results_path} — "
+                        "re-running get_results (not skipping)."
+                    )
+                    _log_error(
+                        "resume",
+                        "Partial Results detected; forcing get_results retry",
+                        level="warn",
+                        path=str(results_path),
+                    )
+                    skip_results = False
+                else:
+                    print(f"[resume] Skipping get_results — found {results_path}")
+                    thread.set_all()
+                    thread.show_results()
+                    skip_results = True
+            else:
+                skip_results = False
+
+            if not skip_results:
+                _stage("get_results")
+                try:
+                    thread.get_results(
+                        engineer_model=DEFAULT_LLM,
+                        researcher_model=DEFAULT_LLM,
+                        planner_model=DEFAULT_LLM,
+                        plan_reviewer_model=DEFAULT_LLM,
+                        orchestration_model=DEFAULT_LLM,
+                        formatter_model=DEFAULT_LLM,
+                    )
+                except RuntimeError as exc:
+                    print(f"[abort] get_results failed — skipping get_paper: {exc}")
+                    _log_error("get_results", str(exc), project_dir=str(thread.project_dir))
+                    _stage(f"Thread {i}/{len(threads)} aborted (failed experiment)")
+                    continue
                 thread.show_results()
 
-            _stage("get_paper (citation_source=coscientist)")
-            print(f"[config] get_paper llm={VISION_LLM} (direct Gemini via GEMINI_API_KEY)")
-            thread.get_paper(
-                journal=Journal.AAS,
-                llm=VISION_LLM,
-                add_citations=True,
-                citation_source="coscientist",
-            )
+            try:
+                _stage("get_paper (citation_source=coscientist)")
+                print(f"[config] get_paper llm={VISION_LLM} (direct Gemini via GEMINI_API_KEY)")
+                thread.get_paper(
+                    journal=Journal.AAS,
+                    llm=VISION_LLM,
+                    add_citations=True,
+                    citation_source="coscientist",
+                )
+            except RuntimeError as exc:
+                print(f"[abort] get_paper blocked: {exc}")
+                _log_error("get_paper", str(exc), project_dir=str(thread.project_dir))
+                _stage(f"Thread {i}/{len(threads)} aborted (paper blocked)")
+                continue
 
             _stage(f"Thread {i}/{len(threads)} complete")
 

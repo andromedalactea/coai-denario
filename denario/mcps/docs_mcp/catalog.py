@@ -54,6 +54,16 @@ FRAMEWORKS: dict[str, FrameworkConfig] = {
         description="Photochemistry and atmospheric kinetics simulation framework.",
         summary_document_ids=("VULCAN_TUTORIALS_SUMMARIES.md",),
     ),
+    "photochem": FrameworkConfig(
+        key="photochem",
+        docs_dir=DOCS_ROOT / "photochem",
+        enabled=True,
+        description=(
+            "1-D photochemical/climate atmosphere model (EvoAtmosphere; "
+            "distinct from VULCAN)."
+        ),
+        summary_document_ids=("PHOTOCHEM_TUTORIALS_SUMMARIES.md",),
+    ),
 }
 
 

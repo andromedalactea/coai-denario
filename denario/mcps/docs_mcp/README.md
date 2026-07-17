@@ -5,7 +5,7 @@ read framework documentation shipped as Markdown under `denario/mcps/docs_mcp/do
 
 ## What this MCP does
 
-- Serves bundled `.md` files per framework directory (`poseidon`, `pandexo`, `vulcan`).
+- Serves bundled `.md` files per framework directory (`poseidon`, `pandexo`, `vulcan`, `photochem`).
 - **Single read:** `framework` + `document_id`.
 - **Grouped batch:** `requests` = list of `{ "framework", "document_ids": [...] }` — each framework is named once per group; the tool expands to one result row per document.
 - Per-item success or failure: one missing file does not fail the whole batch.
@@ -18,11 +18,13 @@ read framework documentation shipped as Markdown under `denario/mcps/docs_mcp/do
 | `poseidon`  | `docs/poseidon/`  | `POSEIDON_FORWARD_TUTORIALS_SUMMARIES.md` |
 | `pandexo` | `docs/pandexo/`  | `PANDEXO_TUTORIALS_SUMMARIES.md` |
 | `vulcan`    | `docs/vulcan/`    | `VULCAN_TUTORIALS_SUMMARIES.md` |
+| `photochem` | `docs/photochem/` | `PHOTOCHEM_TUTORIALS_SUMMARIES.md` |
 
 Upstream references (not bundled; for humans maintaining the corpus):
 
 - PandExo: [GitHub](https://github.com/natashabatalha/PandExo), [docs](https://natashabatalha.github.io/PandExo/includeme.html), [notebooks](https://github.com/natashabatalha/PandExo/tree/master/notebooks)
 - VULCAN: [README](https://github.com/exoclime/VULCAN/blob/master/README.md), [cfg_examples](https://github.com/exoclime/VULCAN/tree/master/cfg_examples)
+- Photochem: [UofA Photochem Workshop](https://github.com/Nicholaswogan/UofA_Photochem_Workshop) (source for the bundled Photochem docs)
 
 Logging goes to **stderr** only (stdio JSON-RPC must not use stdout for logs).
 
@@ -158,11 +160,12 @@ Common reasons:
 
 ## Supported frameworks
 
-All three keys are **configured** and ship docs in the wheel:
+All four keys are **configured** and ship docs in the wheel:
 
 - **`poseidon`** — forward-model tutorial split Markdown + summaries.
 - **`pandexo`** — overview, install/data notes, JWST/HST workflows, notebook-derived `.md`, and `PANDEXO_TUTORIALS_SUMMARIES.md`.
 - **`vulcan`** — overview, structure, inputs, cfg example docs, and `VULCAN_TUTORIALS_SUMMARIES.md`.
+- **`photochem`** — overview, Modern Earth, inputs/BCs, model data, climate, TRAPPIST-1e, gas giants, and `PHOTOCHEM_TUTORIALS_SUMMARIES.md` (from the [UofA Photochem Workshop](https://github.com/Nicholaswogan/UofA_Photochem_Workshop)).
 
 ## Run the MCP locally
 

@@ -28,7 +28,80 @@ def _figure_file_exists(graphics_path: str, plots_dir: Path) -> bool:
     return any(p.stem == stem for p in plots_dir.glob("*") if p.is_file())
 
 
-def strip_missing_figures(latex_text: str, plots_dir: Path) -> str:
+_INCLUDEGRAPHICS_RE = re.compile(
+    r"\\includegraphics(?:\[(?P<opts>[^\]]*)\])?\{(?P<path>[^}]*)\}"
+)
+
+
+def normalize_includegraphics_paths(
+    latex_text: str,
+    plots_dir: Path,
+    plots_rel: str = f"../{INPUT_FILES}/{PLOTS_FOLDER}",
+) -> str:
+    """Rewrite bare/broken ``\\includegraphics`` targets to the plots folder.
+
+    After refine/fix_latex the model often shortens paths to bare filenames
+    and/or adds ``draft`` / ``height=3cm`` workarounds. Basename-only checks
+    still pass, but XeLaTeX cannot resolve the file from ``paper/``. Restore
+    ``../input_files/plots/<basename>`` when the file exists and drop draft.
+    """
+    if not latex_text or "\\includegraphics" not in latex_text:
+        return latex_text
+
+    def _clean_opts(opts: str | None) -> str:
+        if not opts:
+            return ""
+        parts = [p.strip() for p in opts.split(",") if p.strip()]
+        cleaned = []
+        for part in parts:
+            key = part.split("=", 1)[0].strip().lower()
+            # Drop draft and the height workaround fix_latex often invents with it.
+            if key == "draft" or key == "height":
+                continue
+            cleaned.append(part)
+        return ",".join(cleaned)
+
+    def _replace(match: "re.Match[str]") -> str:
+        opts = match.group("opts")
+        raw_path = (match.group("path") or "").strip()
+        basename = os.path.basename(raw_path.strip("{}").strip())
+        if not basename or not _figure_file_exists(basename, plots_dir):
+            return match.group(0)
+
+        # Prefer the real filename on disk when the LLM omitted the extension.
+        resolved = plots_dir / basename
+        if not resolved.is_file():
+            stem = Path(basename).stem
+            matches = [p for p in plots_dir.glob("*") if p.is_file() and p.stem == stem]
+            if matches:
+                basename = matches[0].name
+
+        new_path = f"{plots_rel.rstrip('/')}/{basename}"
+        new_opts = _clean_opts(opts)
+        opts_changed = (opts or "") != new_opts
+        path_changed = raw_path != new_path
+
+        if path_changed or opts_changed:
+            print(
+                f"[figures] normalized '{raw_path}'"
+                + (f" opts=[{opts}]" if opts_changed else "")
+                + f" -> '{new_path}'"
+                + (f" opts=[{new_opts}]" if opts_changed else ""),
+                flush=True,
+            )
+
+        if new_opts:
+            return f"\\includegraphics[{new_opts}]{{{new_path}}}"
+        return f"\\includegraphics{{{new_path}}}"
+
+    return _INCLUDEGRAPHICS_RE.sub(_replace, latex_text)
+
+
+def strip_missing_figures(
+    latex_text: str,
+    plots_dir: Path,
+    paper_folder: Path | None = None,
+) -> str:
     """Remove ``figure`` environments whose included image does not exist.
 
     This guards the compiled paper against hallucinated ``\\includegraphics``
@@ -47,11 +120,54 @@ def strip_missing_figures(latex_text: str, plots_dir: Path) -> str:
         if not targets:
             return block  # nothing to verify; leave as-is
         if all(_figure_file_exists(t, plots_dir) for t in targets):
+            # Basename exists in plots/, but LaTeX may still fail if the path
+            # does not resolve from the paper folder (e.g. bare filename).
+            if paper_folder is not None:
+                for t in targets:
+                    candidate = (paper_folder / t.strip()).resolve()
+                    if not candidate.is_file():
+                        print(
+                            f"[warn] Figure basename exists in plots/ but path "
+                            f"does not resolve from paper folder: '{t}' "
+                            f"(looked for {candidate})",
+                            flush=True,
+                        )
             return block
         print(f"[warn] Dropping figure block with missing image(s): {targets}")
         return ""
 
     return figure_pattern.sub(_replace, latex_text)
+
+
+def _first_latex_error_line(log_path: str | Path) -> str | None:
+    """Return the first ``! ...`` error line from a LaTeX log/err file."""
+    path = Path(log_path)
+    if not path.is_file():
+        return None
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                stripped = line.strip()
+                if stripped.startswith("!"):
+                    return stripped
+    except OSError:
+        return None
+    return None
+
+
+def _print_latex_error_hint(state: dict, stdout: str | None = None) -> None:
+    """Print a one-line diagnostic next to a failed compile (❌)."""
+    hint = _first_latex_error_line(state["files"].get("LaTeX_err", ""))
+    if not hint and stdout:
+        for line in stdout.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("!"):
+                hint = stripped
+                break
+    if not hint:
+        hint = _first_latex_error_line(state["files"].get("LaTeX_log", ""))
+    if hint:
+        print(f"\n[latex] {hint}", flush=True)
 
 
 # Characters that should be escaped in BibTeX (outside math mode)
@@ -144,6 +260,7 @@ def compile_tex_document(state: dict, doc_name: str, doc_folder: str) -> None:
             clean_files(doc_name, doc_folder)
             log_output(result)
             extract_latex_errors(state)
+            _print_latex_error_hint(state, result.stdout)
             return False
             #raise RuntimeError(f"XeLaTeX failed (pass {pass_num}):\n{result.stderr}")
         return True
@@ -199,9 +316,20 @@ def compile_latex(state: GraphState, paper_name: str) -> None:
                               text=True, check=True)
 
     def run_bibtex():
-        subprocess.run(["bibtex", paper_stem],
-                       cwd=state['files']['Paper_folder'],
-                       capture_output=True, text=True)
+        result = subprocess.run(["bibtex", paper_stem],
+                                cwd=state['files']['Paper_folder'],
+                                capture_output=True, text=True)
+        with open(state['files']['LaTeX_log'], 'a') as f:
+            f.write(f"\n==== BIBTEX (rc={result.returncode}) ====\n")
+            f.write("---- STDOUT ----\n")
+            f.write(result.stdout or "")
+            f.write("---- STDERR ----\n")
+            f.write(result.stderr or "")
+        if result.returncode != 0:
+            err = (result.stderr or result.stdout or "").strip().splitlines()
+            hint = err[0] if err else f"bibtex exit {result.returncode}"
+            print(f"\n[bibtex] {hint}", flush=True)
+        return result
 
     def log_output(i, result_or_error, is_error=False):
         with open(state['files']['LaTeX_log'], 'a') as f:
@@ -219,21 +347,30 @@ def compile_latex(state: GraphState, paper_name: str) -> None:
     except subprocess.CalledProcessError as e:
         log_output("Pass 1", e, is_error=True)
         print("❌", end="", flush=True)
+        _print_latex_error_hint(state, e.stdout)
 
     # if there is bibliography, compile it
     further_iterations = 1
     if os.path.exists(f"{state['files']['Paper_folder']}/bibliography.bib"):
         run_bibtex()
-        further_iterations =2
+        further_iterations = 2
 
     # Compile it two more times to put references and citations
-    for i in range(further_iterations):        
+    for i in range(further_iterations):
         try:
             run_xelatex()
             print("✅", end="", flush=True)
         except subprocess.CalledProcessError as e:
             log_output(f"Final Pass {i+1}", e, is_error=True)
             print("❌", end="", flush=True)
+            _print_latex_error_hint(state, e.stdout)
+
+    pdf_path = Path(state['files']['Paper_folder']) / f"{paper_stem}.pdf"
+    if pdf_path.is_file():
+        size_kb = pdf_path.stat().st_size / 1024
+        print(f" [pdf {size_kb:.0f} KiB]", end="", flush=True)
+    else:
+        print(" [pdf MISSING]", end="", flush=True)
 
     # remove auxiliary files
     for fin in [f'{paper_stem}.aux', f'{paper_stem}.log', f'{paper_stem}.out',
@@ -260,14 +397,18 @@ def save_paper(state: GraphState, paper_name: str):
     author = "COAI"
     affiliation = ""
 
-    # Drop any figure environments that reference non-existent image files
-    # (e.g. filenames hallucinated by the writer) before assembling the paper.
+    # Restore includegraphics paths corrupted by refine/fix_latex, then drop
+    # any figure environments that still reference non-existent image files.
     plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
+    paper_folder = Path(state['files']['Paper_folder'])
     sections_with_figures = ("Introduction", "Methods", "Results", "Conclusions")
     for _section in sections_with_figures:
         if state['paper'].get(_section):
-            state['paper'][_section] = strip_missing_figures(
+            state['paper'][_section] = normalize_includegraphics_paths(
                 state['paper'][_section], plots_dir
+            )
+            state['paper'][_section] = strip_missing_figures(
+                state['paper'][_section], plots_dir, paper_folder=paper_folder
             )
 
     paper = rf"""\documentclass[{journaldict.layout}]{{{journaldict.article}}}
@@ -377,6 +518,7 @@ def fix_latex(state, f_temp):
     file_path = Path(f_temp)
     f_stem    = file_path.with_suffix('')
     suffix    = file_path.suffix
+    plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
     
     # You have three attemps to fix the problem
     for i in range(3):
@@ -386,6 +528,7 @@ def fix_latex(state, f_temp):
         PROMPT = fix_latex_bug_prompt(state)  
         state, result = LLM_call(PROMPT, state)
         fixed_text = extract_latex_block(state, result, "Text")
+        fixed_text = normalize_includegraphics_paths(fixed_text, plots_dir)
         state['paper'][state['latex']['section_to_fix']] = fixed_text
 
         # save text to file

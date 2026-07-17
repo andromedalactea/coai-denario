@@ -62,6 +62,16 @@ def test_direct_functions_return_real_docs():
     assert "Could not read" in bad
     assert "Available document_id" in bad
 
+    # Photochem corpus (parallel to vulcan/poseidon).
+    pc_listing = list_framework_documents("photochem")
+    assert "PHOTOCHEM_TUTORIALS_SUMMARIES" in pc_listing
+    assert "photochem_overview_and_quickstart" in pc_listing
+    pc_doc = read_framework_documentation("photochem", "photochem_overview_and_quickstart")
+    assert "EvoAtmosphere" in pc_doc
+    assert "FRAMEWORK_OK: photochem" in pc_doc
+    all_listing = list_framework_documents("")
+    assert "photochem" in all_listing.lower()
+
 
 def test_registration_targets_intended_agents():
     agents = {name: _make_agent(name) for name in

@@ -12,6 +12,7 @@ FRAMEWORK_SUMMARY_DOCS: dict[str, str] = {
     "poseidon": "POSEIDON_FORWARD_TUTORIALS_SUMMARIES",
     "pandexo": "PANDEXO_TUTORIALS_SUMMARIES",
     "vulcan": "VULCAN_TUTORIALS_SUMMARIES",
+    "photochem": "PHOTOCHEM_TUTORIALS_SUMMARIES",
 }
 
 
@@ -34,13 +35,33 @@ FRAMEWORK_KEYWORDS: dict[str, tuple[str, ...]] = {
         "pandeia",
         "wfc3",
     ),
+    # Prefer photochem over vulcan when both could match "photochemistry".
+    # Match photochem first in infer_frameworks_from_research_text by listing
+    # specific package tokens here; keep vulcan keywords package-specific.
+    "photochem": (
+        "photochem",
+        "evoatmosphere",
+        "zahnle_earth",
+        "photochem_clima",
+        "adiabatclimate",
+        "wogan",
+    ),
     "vulcan": (
         "vulcan",
-        "photochemistry",
-        "kinetics",
-        "chemical network",
+        "fastchem_vulcan",
+        "vulcan_cfg",
     ),
 }
+
+
+PHOTOCHEM_KEYWORD_DOCS: list[tuple[tuple[str, ...], list[str]]] = [
+    (("modern earth", "earth-like", "zahnle"), ["photochem_modern_earth"]),
+    (("climate", "adiabat", "rce", "surface temperature"), ["photochem_climate"]),
+    (("trappist", "rocky", "m-dwarf", "m dwarf"), ["photochem_trappist1e"]),
+    (("cross section", "xsection", "data_dir", "photochem_clima"), ["photochem_model_data"]),
+    (("boundary", "flux", "settings.yaml", "eddy"), ["photochem_inputs_settings_boundaries"]),
+    (("hot jupiter", "wasp", "gas giant", "brown dwarf"), ["photochem_gas_giants"]),
+]
 
 
 POSEIDON_KEYWORD_DOCS: list[tuple[tuple[str, ...], list[str]]] = [
@@ -121,7 +142,14 @@ def _read_docs_locally(
 def infer_frameworks_from_research_text(research_text: str) -> list[str]:
     text = research_text.lower()
     frameworks: list[str] = []
+    # Prefer photochem when generic "photochemistry" appears without vulcan.
+    if "photochem" in text or "evoatmosphere" in text or (
+        "photochemistry" in text and "vulcan" not in text
+    ):
+        frameworks.append("photochem")
     for framework, keywords in FRAMEWORK_KEYWORDS.items():
+        if framework in frameworks:
+            continue
         if any(keyword in text for keyword in keywords):
             frameworks.append(framework)
     if not frameworks:
@@ -140,6 +168,11 @@ def select_documents_for_framework(framework: str, research_text: str, max_docum
     if framework == "poseidon":
         selected.extend(["transmission_basic", "emission_basic"])
         for keywords, docs in POSEIDON_KEYWORD_DOCS:
+            if any(keyword in text for keyword in keywords):
+                selected.extend(docs)
+    elif framework == "photochem":
+        selected.append("photochem_overview_and_quickstart")
+        for keywords, docs in PHOTOCHEM_KEYWORD_DOCS:
             if any(keyword in text for keyword in keywords):
                 selected.extend(docs)
 

@@ -3,8 +3,8 @@
 These are thin, synchronous, dependency-free wrappers around the bundled docs
 catalog (:mod:`denario.mcps.docs_mcp.catalog`). They are exposed as agent tools
 so that the tool-calling cmbagent LLM agents (planner, plan reviewer, controller
-and researcher) can consult POSEIDON / PandExo / VULCAN documentation *in real
-time* while planning steps, correcting framework failures, and interpreting
+and researcher) can consult POSEIDON / PandExo / VULCAN / Photochem documentation
+*in real time* while planning steps, correcting framework failures, and interpreting
 results.
 
 Why in-process (no MCP client / asyncio) here:
@@ -36,7 +36,7 @@ def list_framework_documents(framework: str = "") -> str:
     """List available documentation files for a simulation framework.
 
     Args:
-        framework: One of "poseidon", "pandexo", "vulcan". Pass an empty string
+        framework: One of "poseidon", "pandexo", "vulcan", "photochem". Pass an empty string
             (the default) to list documents for every framework.
 
     Returns:
@@ -108,7 +108,7 @@ def read_framework_documentation(framework: str, document_id: str) -> str:
     read_opacities / compute_spectrum workflow.
 
     Args:
-        framework: One of "poseidon", "pandexo", "vulcan".
+        framework: One of "poseidon", "pandexo", "vulcan", "photochem".
         document_id: A document file name from ``list_framework_documents`` (the
             ``.md`` suffix is optional).
 

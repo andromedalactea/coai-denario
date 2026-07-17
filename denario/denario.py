@@ -679,22 +679,32 @@ class Denario:
             if run_methods:
                 den.get_method_fast(llm=llm)
             if run_results:
-                den.get_results(
-                    engineer_model=llm,
-                    researcher_model=llm,
-                    planner_model=llm,
-                    plan_reviewer_model=llm,
-                    orchestration_model=llm,
-                    formatter_model=llm,
-                )
+                try:
+                    den.get_results(
+                        engineer_model=llm,
+                        researcher_model=llm,
+                        planner_model=llm,
+                        plan_reviewer_model=llm,
+                        orchestration_model=llm,
+                        formatter_model=llm,
+                    )
+                except RuntimeError as exc:
+                    print(f"[abort] get_results failed for {den.project_dir}: {exc}")
+                    continue
             if run_paper:
-                den.get_paper(
-                    journal=journal,
-                    llm=llm,
-                    writer=writer,
-                    add_citations=True,
-                    citation_source="coscientist",
-                )
+                if not getattr(den.research, "results_ok", False):
+                    print(
+                        f"[abort] Skipping get_paper for {den.project_dir}: "
+                        f"{getattr(den.research, 'results_failure_reason', '') or 'results not OK'}"
+                    )
+                else:
+                    den.get_paper(
+                        journal=journal,
+                        llm=llm,
+                        writer=writer,
+                        add_citations=True,
+                        citation_source="coscientist",
+                    )
         return threads
 
     def get_idea_cmagent(self,
@@ -1176,6 +1186,8 @@ class Denario:
         experiment.run_experiment(self.research.data_description)
         self.research.results = experiment.results
         self.research.plot_paths = experiment.plot_paths
+        self.research.results_ok = bool(experiment.succeeded)
+        self.research.results_failure_reason = str(experiment.failure_reason or "")
 
         # move plots to the plots folder in input_files/plots 
         ## Clearing the folder
@@ -1189,10 +1201,30 @@ class Denario:
         for plot_path in self.research.plot_paths:
             shutil.move(plot_path, self.plots_folder)
 
-        # Write results to file
+        # Write results to file (including Partial Results diagnostics)
         results_path = os.path.join(self.project_dir, INPUT_FILES, RESULTS_FILE)
         with open(results_path, 'w') as f:
             f.write(self.research.results)
+
+        if not self.research.results_ok:
+            reason = self.research.results_failure_reason or "Experiment did not produce a usable results report."
+            try:
+                from cmbagent.utils.error_log import log_run_event
+
+                log_run_event(
+                    "get_results",
+                    reason,
+                    level="error",
+                    work_dir=self.project_dir,
+                    marker="results_ok=False",
+                )
+            except Exception:
+                print(f"[error] stage=get_results msg={reason}", flush=True)
+            raise RuntimeError(
+                f"get_results failed: {reason} "
+                f"Partial/diagnostic results were written to '{results_path}'. "
+                "get_paper() is blocked until a successful experiment run."
+            )
     
     def get_keywords(self, input_text: str, n_keywords: int = 5, kw_type: str = 'unesco') -> None:
         """
@@ -1249,6 +1281,52 @@ class Denario:
                 ``input_files/coscientist/bibliography.bib``.
         """
         
+        # Never write a paper from a failed / partial experiment.
+        results_text = (getattr(self.research, "results", None) or "").strip()
+        if not results_text:
+            results_path = os.path.join(self.project_dir, INPUT_FILES, RESULTS_FILE)
+            if os.path.isfile(results_path):
+                with open(results_path, "r", encoding="utf-8") as f:
+                    results_text = f.read().strip()
+                    self.research.results = results_text
+
+        results_ok = getattr(self.research, "results_ok", False)
+        if results_text and not results_ok:
+            # Resume / set_all may load results without setting results_ok.
+            low = results_text.lower()
+            if (
+                "# partial results" in low
+                or "was not produced before termination" in low
+                or "researcher-formatted report was not produced" in low
+            ):
+                results_ok = False
+            elif results_text:
+                # Loaded results that look like a real report (not Partial Results).
+                results_ok = True
+                self.research.results_ok = True
+
+        if not results_text or not results_ok:
+            reason = (
+                getattr(self.research, "results_failure_reason", "")
+                or "No successful get_results() report is available."
+            )
+            try:
+                from cmbagent.utils.error_log import log_run_event
+
+                log_run_event(
+                    "get_paper",
+                    reason,
+                    level="error",
+                    work_dir=self.project_dir,
+                    marker="paper_blocked",
+                )
+            except Exception:
+                print(f"[error] stage=get_paper msg={reason}", flush=True)
+            raise RuntimeError(
+                f"get_paper blocked: experiment/results are not usable. {reason} "
+                "Re-run get_results() successfully before generating a paper."
+            )
+
         # Start timer
         start_time = time.time()
         config = {"configurable": {"thread_id": "1"}, "recursion_limit":100}

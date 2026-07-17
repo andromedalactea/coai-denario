@@ -62,6 +62,11 @@ class Experiment:
         self.api_keys = keys
 
         self.experiment_dir = create_work_dir(work_dir, "experiment")
+        # Set False in _finalize_results when deep_research exhausted retries or
+        # never produced a researcher report (Partial Results). Callers must not
+        # generate a paper from a failed experiment.
+        self.succeeded = False
+        self.failure_reason = ""
 
         involved_agents_str = ', '.join(involved_agents)
 
@@ -77,17 +82,32 @@ class Experiment:
         )
         poseidon_input_data = (os.getenv("POSEIDON_input_data") or "").strip()
         pysyn_cdbs = (os.getenv("PYSYN_CDBS") or "").strip()
+        # POSEIDON aerosol code concatenates path + 'opacity/' without os.path.join;
+        # a trailing slash avoids '.../inputsopacity/...'. Prefer join in validation.
+        poseidon_data_hint = poseidon_input_data
+        if poseidon_input_data and not poseidon_input_data.endswith(("/", "\\")):
+            poseidon_data_hint = poseidon_input_data + "/"
         self.engineer_append_instructions += (
             "\n\n"
             "**POSEIDON RUNTIME CONTEXT (authoritative for this run)**\n"
             f"- Runtime `POSEIDON_input_data`: `{poseidon_input_data}`\n"
+            f"- Prefer a trailing slash on `POSEIDON_input_data` (e.g. `{poseidon_data_hint or '/path/to/inputs/'}`) "
+            "because some POSEIDON aerosol paths concatenate with `'opacity/'` instead of `os.path.join`.\n"
             f"- Runtime `PYSYN_CDBS`: `{pysyn_cdbs}`\n"
-            "- Before the first POSEIDON call in each relevant step, print these env values and validate:\n"
+            "- Before the first POSEIDON call in each relevant step, print these env values and validate with "
+            "`os.path.join` (never string-concat `opacity/`):\n"
             "  - `os.path.isfile(os.path.join(os.environ['POSEIDON_input_data'], 'opacity', 'Opacity_database_v1.3.hdf5'))`\n"
             "  - `os.path.isfile(os.path.join(os.environ['POSEIDON_input_data'], 'opacity', 'Opacity_database_cia.hdf5'))`\n"
+            "  - `os.path.isfile(os.path.join(os.environ['POSEIDON_input_data'], 'opacity', 'aerosol_database.hdf5'))` "
+            "(required for Mie/aerosol/cloud workflows; optional for clear-atmosphere-only runs)\n"
             "  - `os.path.isdir(os.environ['PYSYN_CDBS'])`\n"
-            "- If any validation fails, stop the step and output a clear diagnostic instead of continuing.\n"
+            "- If molecular opacity validation fails, stop the step and output a clear diagnostic instead of continuing.\n"
+            "- If `aerosol_database.hdf5` is missing and the step needs aerosols, either download it into "
+            "`POSEIDON_input_data/opacity/` or redesign the step to a clear-atmosphere model; do not invent paths.\n"
             "- Only print `FRAMEWORK_OK: poseidon` after a successful POSEIDON spectrum computation.\n"
+            "- **POSEIDON API:** `compute_spectrum(...)` returns a 1-D numpy array, NOT a dict.\n"
+            "  Correct: `spectrum = compute_spectrum(...); flux = np.asarray(spectrum)`\n"
+            "  Wrong: `spectrum['spectrum']` (raises IndexError — arrays are not string-keyed).\n"
             "\n"
             "**POSEIDON MEMORY/STABILITY RULES (mandatory — opacity loading is the #1 OOM/SIGKILL cause)**\n"
             "- `read_opacities` loads large cross-section arrays into RAM. Call it ONCE for the union of all\n"
@@ -124,6 +144,27 @@ class Experiment:
             "  - all of `grid/`, `comp/`, `mtab/` exist under `PANDEXO_PYSYN_CDBS`\n"
             "- If any validation fails, stop the step and output a clear diagnostic instead of continuing.\n"
             "- Only print `FRAMEWORK_OK: pandexo` after a successful `jdi.run_pandexo(...)` call.\n"
+        )
+        # Photochem is the preferred photochemistry package for COAI (not VULCAN).
+        self.engineer_append_instructions += (
+            "\n\n"
+            "**PHOTOCHEM RUNTIME CONTEXT (authoritative; Photochem ≠ VULCAN)**\n"
+            "- Use the real API only:\n"
+            "  ```python\n"
+            "  from photochem import EvoAtmosphere, zahnle_earth, DATA_DIR\n"
+            "  # optional climate: from photochem.clima import AdiabatClimate\n"
+            "  ```\n"
+            "- NEVER invent `from photochem import Photochem` or `Atmosphere` — those names do not exist.\n"
+            "- Typical Earth-like workflow: construct `EvoAtmosphere(zahnle_earth, settings.yaml, "
+            "stellar_flux.txt, atmosphere.txt)`, set BCs with `set_lower_bc`, call "
+            "`find_steady_state()`, then `out2atmosphere_txt` / `mole_fraction_dict` for POSEIDON.\n"
+            "- Pressure BCs use dyn/cm² (1 bar = 1e6 dyn/cm²). Flux BCs use molecules/cm²/s.\n"
+            "- Data lives in `photochem_clima_data` (`DATA_DIR`). Do not synthesize vertical "
+            "chemistry profiles with numpy and call that a Photochem result.\n"
+            "- Only print `FRAMEWORK_OK: photochem` after a successful `find_steady_state()` "
+            "(or documented successful robust integration). Analytic / hand-made profiles are "
+            "NOT a completed Photochem step.\n"
+            "- Fallback to VULCAN only on `ModuleNotFoundError` for photochem; never for API misuse.\n"
         )
         self.researcher_append_instructions = experiment_researcher_prompt.format(
             research_idea = research_idea,
@@ -265,7 +306,92 @@ class Experiment:
         displayed_images = final_context.get('displayed_images', [])
         self.plot_paths = self._collect_plot_paths(displayed_images)
 
+        self.succeeded, self.failure_reason = self._assess_experiment_success(
+            clean_results, final_context, plot_count=len(self.plot_paths or [])
+        )
+        if not self.succeeded:
+            try:
+                from cmbagent.utils.error_log import log_run_event
+
+                log_run_event(
+                    "experiment_finalize",
+                    self.failure_reason or "Experiment marked unsuccessful",
+                    level="error",
+                    work_dir=str(self.experiment_dir),
+                    marker="Partial Results" if "partial" in (clean_results or "").lower() else None,
+                    extra={
+                        "n_attempts": final_context.get("n_attempts"),
+                        "max_n_attempts": final_context.get("max_n_attempts"),
+                        "plot_count": len(self.plot_paths or []),
+                    },
+                )
+            except Exception:
+                print(
+                    f"[error] stage=experiment_finalize msg={self.failure_reason}",
+                    flush=True,
+                )
         return None
+
+    @staticmethod
+    def _assess_experiment_success(
+        results_text: str,
+        final_context: dict,
+        plot_count: int = 0,
+    ) -> tuple[bool, str]:
+        """Decide whether the experiment produced usable results for a paper."""
+        text = (results_text or "").strip()
+        low = text.lower()
+
+        if not text:
+            return False, "Experiment produced empty results."
+
+        if (
+            "# partial results" in low
+            or "was not produced before termination" in low
+            or "researcher-formatted report was not produced" in low
+        ):
+            return (
+                False,
+                "Experiment terminated with Partial Results (no researcher report). "
+                "Paper generation is blocked until a successful get_results() run.",
+            )
+
+        try:
+            attempts = int(final_context.get("n_attempts", 0) or 0)
+            max_attempts = int(final_context.get("max_n_attempts", 0) or 0)
+        except (TypeError, ValueError):
+            attempts, max_attempts = 0, 0
+
+        if max_attempts > 0 and attempts >= max_attempts:
+            return (
+                False,
+                f"Experiment exhausted code-execution attempts ({attempts}/{max_attempts}). "
+                "Paper generation is blocked.",
+            )
+
+        # These runs are figure-driven: a report that references figures but
+        # produced zero actual plot files means the data/plot pipeline failed
+        # (e.g. oc_1784236252: Photochem never converged -> every figure was
+        # FIGURE_SKIPPED). Do not ship a figureless paper. Allow an explicit
+        # opt-out for genuinely non-figure projects via COAI_ALLOW_NO_PLOTS=1.
+        allow_no_plots = str(
+            os.getenv("COAI_ALLOW_NO_PLOTS", "0")
+        ).lower() in {"1", "true", "yes"}
+        references_figures = (
+            ".png" in low or ".pdf" in low or ".svg" in low
+            or "figure" in low or "fig_" in low or "fig." in low
+        )
+        if plot_count == 0 and references_figures and not allow_no_plots:
+            return (
+                False,
+                "Experiment produced 0 plot files even though the results reference "
+                "figures. The plotting/data pipeline failed (e.g. skipped figures or a "
+                "framework that never produced data). Paper generation is blocked until "
+                "the experiment saves real figures. Set COAI_ALLOW_NO_PLOTS=1 to override "
+                "for genuinely non-figure projects.",
+            )
+
+        return True, ""
 
     def _collect_plot_paths(self, displayed_images: list[str] | None) -> list[str]:
         """Return displayed/generated figures that should be passed to paper agents."""

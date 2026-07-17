@@ -11,6 +11,16 @@ class Research(BaseModel):
     """The methodology of the project."""
     results: str = Field(default="", description="The results of the project")
     """The results of the project."""
+    results_ok: bool = Field(
+        default=False,
+        description="True only when get_results produced a usable researcher report",
+    )
+    """Whether the last get_results() run succeeded enough to justify get_paper()."""
+    results_failure_reason: str = Field(
+        default="",
+        description="Why results_ok is False after a failed experiment",
+    )
+    """Human-readable reason when results_ok is False."""
     plot_paths: List[str] = Field(default_factory=list, description="The plot paths of the project")
     """The plot paths of the project."""
     keywords: Dict[str, str] | list = Field(default_factory=dict, description="The keywords describing the project")
