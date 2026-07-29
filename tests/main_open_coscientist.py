@@ -38,6 +38,7 @@ from pathlib import Path
 from denario import Denario, Journal
 from denario.config import INPUT_FILES, IDEA_FILE, METHOD_FILE, RESULTS_FILE
 from denario.idea_open_coscientist import has_coscientist_bibliography, load_coscientist_meta
+from denario.iau404_context import load_iau404_research_goal, write_chunk_meta
 from dotenv import load_dotenv
 
 DENARIO_ROOT = Path("/home/andromedalactea/universityDevelops/thesis/coai/coai-denario")
@@ -49,6 +50,15 @@ DEFAULT_LLM = "deepseek/deepseek-v4-flash"
 VISION_LLM = os.getenv("VISION_LLM", "gemini-3-flash-preview")
 TOP_N = int(os.getenv("DENARIO_OC_TOP_N", "1"))
 DENARIO_VERBOSE = os.getenv("DENARIO_VERBOSE", "1").lower() in {"1", "true", "yes"}
+
+PROMPTS_DIR = DENARIO_ROOT / "develop-eggs" / "prompts"
+PROMPT_FILE = Path(os.getenv("IAU404_PROMPT_FILE") or (PROMPTS_DIR / "astrobiology.md"))
+CONTEXT_FILE = Path(
+    os.getenv("IAU404_CONTEXT_FILE") or (PROMPTS_DIR / "00_COMBINED_PLAYLIST.md")
+)
+# How many transcripts get spliced into the prompt for this run.
+NUM_VIDEOS = int(os.getenv("IAU404_NUM_VIDEOS", "1"))
+USE_CONTEXT = os.getenv("IAU404_ENABLE", "1").lower() in {"1", "true", "yes"}
 
 
 class TeeStream:
@@ -109,6 +119,29 @@ def _stage(msg: str) -> None:
     print("\n" + "=" * 72)
     print(f"[denario] {msg}")
     print("=" * 72 + "\n", flush=True)
+
+
+def _build_research_goal(project_dir: Path) -> str:
+    """Prompt instructions + a random sample of IAU404 talk transcripts."""
+    if not USE_CONTEXT:
+        print(f"[iau404] context disabled — prompt only ({PROMPT_FILE.name})")
+        return PROMPT_FILE.read_text(encoding="utf-8")
+
+    loaded = load_iau404_research_goal(
+        prompt_file=PROMPT_FILE,
+        context_file=CONTEXT_FILE,
+        max_videos=NUM_VIDEOS,
+    )
+    meta_path = write_chunk_meta(project_dir, loaded)
+    chunk = loaded.chunk
+    print(
+        f"[iau404] {PROMPT_FILE.name} + {len(chunk.video_indices)} random talk(s) "
+        f"of {chunk.num_chunks} ({chunk.char_count} chars, "
+        f"~{chunk.char_count // 4} tokens) → {meta_path}"
+    )
+    for title in chunk.titles:
+        print(f"[iau404]   - {title}")
+    return loaded.research_goal
 
 
 def _parse_args() -> argparse.Namespace:
@@ -191,9 +224,7 @@ def main() -> None:
 
         den = Denario(project_dir=project_dir)
 
-        prompt_path = DENARIO_ROOT / "develop-eggs" / "prompts" / "astrobiology.md"
-        with open(prompt_path, "r", encoding="utf-8") as file:
-            prompt = file.read()
+        prompt = _build_research_goal(Path(project_dir))
 
         den.set_data_description(data_description=prompt)
         den.show_data_description()
