@@ -292,6 +292,7 @@ def refine_results_prompt(state):
 Your task is to rewrite the text to make it more coherent with the figures and their captions. Follow these rules:
 
 - **Do not remove any figures. All figures must remain in the section**
+- **Preserve every ``\\includegraphics{{...}}`` path exactly** as given (including ``../input_files/plots/...``). Do not shorten paths to bare filenames. Do not escape underscores inside figure filenames. Do not add ``draft`` or change figure widths/heights.
 - Add appropriate LaTeX references to the figures using Figure \ref{{fig:...}} syntax
 - Modify or reorganize the text to improve clarity and flow
 - Reorder figures and paragraphs only if it improves the clarity of the text
@@ -333,6 +334,7 @@ Your task is to rewrite the Results text so that it is tightly and accurately in
 
 Follow these rules:
 - **Do not remove any figures. Every figure currently in the section must remain.**
+- **Preserve every ``\\includegraphics{{...}}`` path exactly** as given (including ``../input_files/plots/...``). Do not shorten paths to bare filenames. Do not escape underscores inside figure filenames. Do not add ``draft`` or change figure widths/heights.
 - Reference every figure in the text using Figure \ref{{fig:...}} matching its existing label.
 - Make every quantitative or qualitative claim consistent with what is actually visible in the corresponding figure. If the text claims something the figure does not support, correct the text to match the figure.
 - Describe the salient visual content of each figure (e.g. which curve is higher, where a feature/peak/dip is, how the model compares to the baseline or to the uncertainty, the direction of a trend).
@@ -627,7 +629,8 @@ The text below has problems and LaTeX cannot compile it. You are provided with t
 
 - The text you are given is just a small part of a LaTeX paper. Thus, you dont need to add things like \\begin{{document}}.
 - Fix **all LaTeX errors** found in the compilation error
-- Pay special attention to underscores. It is likely that an underscores _ may need to be \\_ to compile properly
+- Pay special attention to underscores. It is likely that an underscores _ may need to be \\_ to compile properly — **except inside ``\\includegraphics{{...}}`` filenames and paths, where underscores must stay literal ``_``**
+- **Never** add ``draft`` to ``\\includegraphics``. **Never** shorten or change ``\\includegraphics`` paths. If a figure path is wrong, leave the original path as-is (a later step restores ``../input_files/plots/...``). Prefer fixing real LaTeX syntax only (braces, underscores outside filenames, environments).
 - Return the original text but with the errors fixed
 - Keep the text intact. Only fix the errors without changing anything else
 

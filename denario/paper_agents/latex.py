@@ -11,6 +11,24 @@ from .latex_presets import journal_dict
 from ..config import INPUT_FILES, PLOTS_FOLDER
 
 
+def _unescape_latex_filename(name: str) -> str:
+    """Undo common LaTeX escapes the LLM wrongly applies inside filenames.
+
+    Underscores in real plot filenames must stay literal ``_``. After refine /
+    fix_latex the model often turns ``Fig1_COBRApy.png`` into
+    ``Fig1\\_COBRApy.png``, which then fails both disk lookup and XeLaTeX.
+    """
+    if not name:
+        return name
+    # Order matters: turn \\_ into _ (and similarly for other file-safe chars).
+    return (
+        name.replace(r"\_", "_")
+        .replace(r"\%", "%")
+        .replace(r"\&", "&")
+        .replace(r"\#", "#")
+    )
+
+
 def _figure_file_exists(graphics_path: str, plots_dir: Path) -> bool:
     """Return True if an \\includegraphics target resolves to a real file.
 
@@ -18,17 +36,124 @@ def _figure_file_exists(graphics_path: str, plots_dir: Path) -> bool:
     basename actually exists in the project's ``input_files/plots`` folder.
     LaTeX allows omitting the extension, so we also match on stem.
     """
-    name = os.path.basename(graphics_path.strip().strip("{}").strip())
+    raw_name = os.path.basename(graphics_path.strip().strip("{}").strip())
+    name = _unescape_latex_filename(raw_name)
     if not name:
         return False
     candidate = plots_dir / name
-    if candidate.is_file():
+    exists = candidate.is_file()
+    stem_hit = (
+        True
+        if exists
+        else any(p.stem == Path(name).stem for p in plots_dir.glob("*") if p.is_file())
+    )
+    raw_exists = (plots_dir / raw_name).is_file() if raw_name != name else exists
+    # #region agent log
+    try:
+        import json as _json, time as _time
+        with open("/home/andromedalactea/universityDevelops/thesis/coai/.cursor/debug-741c00.log", "a") as _f:
+            _f.write(_json.dumps({"sessionId": "741c00", "hypothesisId": "A", "location": "latex.py:_figure_file_exists", "message": "figure path lookup", "data": {"raw": graphics_path, "raw_basename": raw_name, "unescaped": name, "raw_exists_without_unescape": raw_exists, "exists_after_unescape": exists or stem_hit, "plots_dir": str(plots_dir)}, "timestamp": int(_time.time() * 1000)}) + "\n")
+    except Exception:
+        pass
+    # #endregion
+    if exists:
         return True
     stem = Path(name).stem
     return any(p.stem == stem for p in plots_dir.glob("*") if p.is_file())
 
 
-def strip_missing_figures(latex_text: str, plots_dir: Path) -> str:
+_INCLUDEGRAPHICS_RE = re.compile(
+    r"\\includegraphics(?:\[(?P<opts>[^\]]*)\])?\{(?P<path>[^}]*)\}"
+)
+
+
+def normalize_includegraphics_paths(
+    latex_text: str,
+    plots_dir: Path,
+    plots_rel: str = f"../{INPUT_FILES}/{PLOTS_FOLDER}",
+) -> str:
+    """Rewrite bare/broken ``\\includegraphics`` targets to the plots folder.
+
+    After refine/fix_latex the model often shortens paths to bare filenames,
+    escapes underscores (``\\_``), and/or adds ``draft`` / ``height=3cm``
+    workarounds. Restore ``../input_files/plots/<real_basename>`` when the
+    file exists and drop draft/height hacks.
+    """
+    if not latex_text or "\\includegraphics" not in latex_text:
+        return latex_text
+
+    def _clean_opts(opts: str | None) -> str:
+        if not opts:
+            return ""
+        parts = [p.strip() for p in opts.split(",") if p.strip()]
+        cleaned = []
+        for part in parts:
+            key = part.split("=", 1)[0].strip().lower()
+            # Drop draft and the height workaround fix_latex often invents with it.
+            if key == "draft" or key == "height":
+                continue
+            cleaned.append(part)
+        return ",".join(cleaned)
+
+    def _replace(match: "re.Match[str]") -> str:
+        opts = match.group("opts")
+        raw_path = (match.group("path") or "").strip()
+        basename = _unescape_latex_filename(
+            os.path.basename(raw_path.strip("{}").strip())
+        )
+        if not basename or not _figure_file_exists(basename, plots_dir):
+            # #region agent log
+            try:
+                import json as _json, time as _time
+                with open("/home/andromedalactea/universityDevelops/thesis/coai/.cursor/debug-741c00.log", "a") as _f:
+                    _f.write(_json.dumps({"sessionId": "741c00", "hypothesisId": "B", "location": "latex.py:normalize_includegraphics_paths", "message": "skip normalize; file not found", "data": {"raw_path": raw_path, "basename": basename}, "timestamp": int(_time.time() * 1000)}) + "\n")
+            except Exception:
+                pass
+            # #endregion
+            return match.group(0)
+
+        # Prefer the real filename on disk when the LLM omitted the extension.
+        resolved = plots_dir / basename
+        if not resolved.is_file():
+            stem = Path(basename).stem
+            matches = [p for p in plots_dir.glob("*") if p.is_file() and p.stem == stem]
+            if matches:
+                basename = matches[0].name
+
+        new_path = f"{plots_rel.rstrip('/')}/{basename}"
+        new_opts = _clean_opts(opts)
+        opts_changed = (opts or "") != new_opts
+        path_changed = raw_path != new_path
+
+        if path_changed or opts_changed:
+            print(
+                f"[figures] normalized '{raw_path}'"
+                + (f" opts=[{opts}]" if opts_changed else "")
+                + f" -> '{new_path}'"
+                + (f" opts=[{new_opts}]" if opts_changed else ""),
+                flush=True,
+            )
+            # #region agent log
+            try:
+                import json as _json, time as _time
+                with open("/home/andromedalactea/universityDevelops/thesis/coai/.cursor/debug-741c00.log", "a") as _f:
+                    _f.write(_json.dumps({"sessionId": "741c00", "hypothesisId": "C", "location": "latex.py:normalize_includegraphics_paths", "message": "normalized includegraphics", "data": {"raw_path": raw_path, "new_path": new_path, "opts_before": opts, "opts_after": new_opts}, "timestamp": int(_time.time() * 1000)}) + "\n")
+            except Exception:
+                pass
+            # #endregion
+
+        if new_opts:
+            return f"\\includegraphics[{new_opts}]{{{new_path}}}"
+        return f"\\includegraphics{{{new_path}}}"
+
+    return _INCLUDEGRAPHICS_RE.sub(_replace, latex_text)
+
+
+def strip_missing_figures(
+    latex_text: str,
+    plots_dir: Path,
+    paper_folder: Path | None = None,
+) -> str:
     """Remove ``figure`` environments whose included image does not exist.
 
     This guards the compiled paper against hallucinated ``\\includegraphics``
@@ -46,9 +171,38 @@ def strip_missing_figures(latex_text: str, plots_dir: Path) -> str:
         targets = graphics_pattern.findall(block)
         if not targets:
             return block  # nothing to verify; leave as-is
-        if all(_figure_file_exists(t, plots_dir) for t in targets):
+        exists_flags = [_figure_file_exists(t, plots_dir) for t in targets]
+        if all(exists_flags):
+            # Basename exists in plots/, but LaTeX may still fail if the path
+            # does not resolve from the paper folder (e.g. bare filename).
+            if paper_folder is not None:
+                for t in targets:
+                    candidate = (paper_folder / t.strip()).resolve()
+                    if not candidate.is_file():
+                        print(
+                            f"[warn] Figure basename exists in plots/ but path "
+                            f"does not resolve from paper folder: '{t}' "
+                            f"(looked for {candidate})",
+                            flush=True,
+                        )
+                        # #region agent log
+                        try:
+                            import json as _json, time as _time
+                            with open("/home/andromedalactea/universityDevelops/thesis/coai/.cursor/debug-741c00.log", "a") as _f:
+                                _f.write(_json.dumps({"sessionId": "741c00", "hypothesisId": "D", "location": "latex.py:strip_missing_figures", "message": "basename ok but path unresolved from paper/", "data": {"target": t, "candidate": str(candidate)}, "timestamp": int(_time.time() * 1000)}) + "\n")
+                        except Exception:
+                            pass
+                        # #endregion
             return block
         print(f"[warn] Dropping figure block with missing image(s): {targets}")
+        # #region agent log
+        try:
+            import json as _json, time as _time
+            with open("/home/andromedalactea/universityDevelops/thesis/coai/.cursor/debug-741c00.log", "a") as _f:
+                _f.write(_json.dumps({"sessionId": "741c00", "hypothesisId": "A", "location": "latex.py:strip_missing_figures", "message": "dropping figure block", "data": {"targets": targets, "exists_flags": exists_flags}, "timestamp": int(_time.time() * 1000)}) + "\n")
+        except Exception:
+            pass
+        # #endregion
         return ""
 
     return figure_pattern.sub(_replace, latex_text)
@@ -260,14 +414,18 @@ def save_paper(state: GraphState, paper_name: str):
     author = "COAI"
     affiliation = ""
 
-    # Drop any figure environments that reference non-existent image files
-    # (e.g. filenames hallucinated by the writer) before assembling the paper.
+    # Restore includegraphics paths corrupted by refine/fix_latex, then drop
+    # any figure environments that still reference non-existent image files.
     plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
+    paper_folder = Path(state['files']['Paper_folder'])
     sections_with_figures = ("Introduction", "Methods", "Results", "Conclusions")
     for _section in sections_with_figures:
         if state['paper'].get(_section):
-            state['paper'][_section] = strip_missing_figures(
+            state['paper'][_section] = normalize_includegraphics_paths(
                 state['paper'][_section], plots_dir
+            )
+            state['paper'][_section] = strip_missing_figures(
+                state['paper'][_section], plots_dir, paper_folder=paper_folder
             )
 
     paper = rf"""\documentclass[{journaldict.layout}]{{{journaldict.article}}}
@@ -377,6 +535,7 @@ def fix_latex(state, f_temp):
     file_path = Path(f_temp)
     f_stem    = file_path.with_suffix('')
     suffix    = file_path.suffix
+    plots_dir = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{PLOTS_FOLDER}")
     
     # You have three attemps to fix the problem
     for i in range(3):
@@ -386,6 +545,7 @@ def fix_latex(state, f_temp):
         PROMPT = fix_latex_bug_prompt(state)  
         state, result = LLM_call(PROMPT, state)
         fixed_text = extract_latex_block(state, result, "Text")
+        fixed_text = normalize_includegraphics_paths(fixed_text, plots_dir)
         state['paper'][state['latex']['section_to_fix']] = fixed_text
 
         # save text to file
