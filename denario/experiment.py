@@ -82,6 +82,11 @@ class Experiment:
             "**POSEIDON RUNTIME CONTEXT (authoritative for this run)**\n"
             f"- Runtime `POSEIDON_input_data`: `{poseidon_input_data}`\n"
             f"- Runtime `PYSYN_CDBS`: `{pysyn_cdbs}`\n"
+            "- Import (case-sensitive): use `import POSEIDON` or "
+            "`from POSEIDON.core import create_star, create_planet, define_model, "
+            "make_atmosphere, read_opacities, compute_spectrum, wl_grid_constant_R`. "
+            "Do NOT declare the package missing after only `import poseidon` (lowercase) fails; "
+            "retry uppercase `import POSEIDON`. Fallback is allowed only if uppercase import raises ModuleNotFoundError.\n"
             "- Before the first POSEIDON call in each relevant step, print these env values and validate:\n"
             "  - `os.path.isfile(os.path.join(os.environ['POSEIDON_input_data'], 'opacity', 'Opacity_database_v1.3.hdf5'))`\n"
             "  - `os.path.isfile(os.path.join(os.environ['POSEIDON_input_data'], 'opacity', 'Opacity_database_cia.hdf5'))`\n"
@@ -124,6 +129,33 @@ class Experiment:
             "  - all of `grid/`, `comp/`, `mtab/` exist under `PANDEXO_PYSYN_CDBS`\n"
             "- If any validation fails, stop the step and output a clear diagnostic instead of continuing.\n"
             "- Only print `FRAMEWORK_OK: pandexo` after a successful `jdi.run_pandexo(...)` call.\n"
+        )
+        photochem_version = (os.getenv("PHOTOCHEM_VERSION") or "").strip()
+        photochem_examples = (os.getenv("PHOTOCHEM_EXAMPLES_DIR") or "").strip()
+        self.engineer_append_instructions += (
+            "\n\n"
+            "**PHOTOCHEM RUNTIME CONTEXT (authoritative for Photochem steps)**\n"
+            f"- Runtime `PHOTOCHEM_VERSION`: `{photochem_version or 'unknown'}`\n"
+            f"- Runtime `PHOTOCHEM_EXAMPLES_DIR` (ModernEarth templates): `{photochem_examples}`\n"
+            "- Photochem is already installed in the shared COAI venv. Do NOT run `conda install` / `conda create`.\n"
+            "- Before the first Photochem call in each relevant step, validate:\n"
+            "  ```python\n"
+            "  import os\n"
+            "  import photochem\n"
+            "  from photochem import EvoAtmosphere\n"
+            "  from photochem_clima_data import DATA_DIR\n"
+            "  assert os.path.isdir(DATA_DIR)\n"
+            "  assert os.path.isfile(photochem.zahnle_earth)\n"
+            "  print('photochem', photochem.__version__, photochem.__file__)\n"
+            "  print('LD_LIBRARY_PATH', os.environ.get('LD_LIBRARY_PATH', ''))\n"
+            "  ```\n"
+            "- Prefer copying `settings.yaml`, `Sun_now.txt`, and `atmosphere.txt` from `PHOTOCHEM_EXAMPLES_DIR` when that directory exists, then adapt them. Use `photochem.zahnle_earth` as the mechanism path unless the plan builds a custom network.\n"
+            "- For climate-only steps, `AdiabatClimate` + `species_file_for_climate` / `settings_file_for_climate` / `stars.save_photochem_spectrum` is valid Photochem usage.\n"
+            "- Pressures passed to climate `P_i` and `bc_type='press'` must be in dynes/cm^2 (multiply bar values by 1e6).\n"
+            "- The code executor already sets `LD_LIBRARY_PATH` to the COAI `.venv/lib` (OpenSSL 3.2+ for Photochem's libcurl). "
+            "If you still see `OPENSSL_3.2.0 not found`, print `LD_LIBRARY_PATH` and stop — do NOT invent an analytic photochemistry fallback and do NOT treat that ImportError as 'Photochem unavailable'.\n"
+            "- Only print `FRAMEWORK_OK: photochem` after a successful Photochem solver call "
+            "(`find_steady_state`, climate `surface_temperature`/`RCE`, or documented gas-giant solve).\n"
         )
         self.researcher_append_instructions = experiment_researcher_prompt.format(
             research_idea = research_idea,

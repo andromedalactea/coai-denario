@@ -24,12 +24,15 @@ if not logger.handlers:
 logger.setLevel(logging.INFO)
 
 
-FrameworkName = Literal["poseidon", "pandexo", "vulcan"]
+FrameworkName = Literal["poseidon", "pandexo", "vulcan", "photochem"]
 
 
 class DocumentationRequest(BaseModel):
     framework: FrameworkName = Field(
-        description="Framework key to read docs from. Allowed: poseidon, pandexo, vulcan."
+        description=(
+            "Framework key to read docs from. "
+            "Allowed: poseidon, pandexo, vulcan, photochem."
+        )
     )
     document_id: str = Field(
         description=(

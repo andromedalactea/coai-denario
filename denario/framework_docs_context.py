@@ -12,6 +12,7 @@ FRAMEWORK_SUMMARY_DOCS: dict[str, str] = {
     "poseidon": "POSEIDON_FORWARD_TUTORIALS_SUMMARIES",
     "pandexo": "PANDEXO_TUTORIALS_SUMMARIES",
     "vulcan": "VULCAN_TUTORIALS_SUMMARIES",
+    "photochem": "PHOTOCHEM_TUTORIALS_SUMMARIES",
 }
 
 
@@ -36,11 +37,30 @@ FRAMEWORK_KEYWORDS: dict[str, tuple[str, ...]] = {
     ),
     "vulcan": (
         "vulcan",
+        "vulcan_cfg",
+        "fastchem",
+    ),
+    "photochem": (
+        "photochem",
+        "evoatmosphere",
+        "adiabatclimate",
+        "adiabat climate",
+        "zahnle",
         "photochemistry",
+        "photochemical",
         "kinetics",
         "chemical network",
     ),
 }
+
+
+PHOTOCHEM_KEYWORD_DOCS: list[tuple[tuple[str, ...], list[str]]] = [
+    (("climate", "surface temperature", "habitable zone", "rce", "adiabat"), ["photochem_climate_adiabat"]),
+    (("gas giant", "hot jupiter", "wasp-39", "wasp39", "brown dwarf"), ["photochem_gas_giants"]),
+    (("trappist", "coupled", "archean"), ["photochem_trappist1e_coupled", "photochem_evoatmosphere_workflow"]),
+    (("cross section", "data_dir", "settings.yaml", "network", "zahnle"), ["photochem_inputs_networks_data"]),
+    (("ld_library", "conda", "framework_ok", "import photochem"), ["photochem_coai_runtime"]),
+]
 
 
 POSEIDON_KEYWORD_DOCS: list[tuple[tuple[str, ...], list[str]]] = [
@@ -140,6 +160,17 @@ def select_documents_for_framework(framework: str, research_text: str, max_docum
     if framework == "poseidon":
         selected.extend(["transmission_basic", "emission_basic"])
         for keywords, docs in POSEIDON_KEYWORD_DOCS:
+            if any(keyword in text for keyword in keywords):
+                selected.extend(docs)
+    elif framework == "photochem":
+        selected.extend(
+            [
+                "photochem_overview_and_quickstart",
+                "photochem_evoatmosphere_workflow",
+                "photochem_coai_runtime",
+            ]
+        )
+        for keywords, docs in PHOTOCHEM_KEYWORD_DOCS:
             if any(keyword in text for keyword in keywords):
                 selected.extend(docs)
 

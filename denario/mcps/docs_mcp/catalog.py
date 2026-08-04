@@ -38,7 +38,10 @@ FRAMEWORKS: dict[str, FrameworkConfig] = {
         docs_dir=DOCS_ROOT / "poseidon",
         enabled=True,
         description="Exoplanet atmosphere modeling and retrieval framework.",
-        summary_document_ids=("POSEIDON_FORWARD_TUTORIALS_SUMMARIES.md",),
+        summary_document_ids=(
+            "POSEIDON_FORWARD_TUTORIALS_SUMMARIES.md",
+            "poseidon_coai_runtime.md",
+        ),
     ),
     "pandexo": FrameworkConfig(
         key="pandexo",
@@ -53,6 +56,16 @@ FRAMEWORKS: dict[str, FrameworkConfig] = {
         enabled=True,
         description="Photochemistry and atmospheric kinetics simulation framework.",
         summary_document_ids=("VULCAN_TUTORIALS_SUMMARIES.md",),
+    ),
+    "photochem": FrameworkConfig(
+        key="photochem",
+        docs_dir=DOCS_ROOT / "photochem",
+        enabled=True,
+        description=(
+            "1-D photochemistry and climate library "
+            "(EvoAtmosphere, AdiabatClimate) for planetary atmospheres."
+        ),
+        summary_document_ids=("PHOTOCHEM_TUTORIALS_SUMMARIES.md",),
     ),
 }
 

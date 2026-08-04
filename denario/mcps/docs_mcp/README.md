@@ -5,7 +5,7 @@ read framework documentation shipped as Markdown under `denario/mcps/docs_mcp/do
 
 ## What this MCP does
 
-- Serves bundled `.md` files per framework directory (`poseidon`, `pandexo`, `vulcan`).
+- Serves bundled `.md` files per framework directory (`poseidon`, `pandexo`, `vulcan`, `photochem`).
 - **Single read:** `framework` + `document_id`.
 - **Grouped batch:** `requests` = list of `{ "framework", "document_ids": [...] }` — each framework is named once per group; the tool expands to one result row per document.
 - Per-item success or failure: one missing file does not fail the whole batch.
@@ -18,11 +18,13 @@ read framework documentation shipped as Markdown under `denario/mcps/docs_mcp/do
 | `poseidon`  | `docs/poseidon/`  | `POSEIDON_FORWARD_TUTORIALS_SUMMARIES.md` |
 | `pandexo` | `docs/pandexo/`  | `PANDEXO_TUTORIALS_SUMMARIES.md` |
 | `vulcan`    | `docs/vulcan/`    | `VULCAN_TUTORIALS_SUMMARIES.md` |
+| `photochem` | `docs/photochem/` | `PHOTOCHEM_TUTORIALS_SUMMARIES.md` |
 
 Upstream references (not bundled; for humans maintaining the corpus):
 
 - PandExo: [GitHub](https://github.com/natashabatalha/PandExo), [docs](https://natashabatalha.github.io/PandExo/includeme.html), [notebooks](https://github.com/natashabatalha/PandExo/tree/master/notebooks)
 - VULCAN: [README](https://github.com/exoclime/VULCAN/blob/master/README.md), [cfg_examples](https://github.com/exoclime/VULCAN/tree/master/cfg_examples)
+- Photochem: [GitHub](https://github.com/Nicholaswogan/photochem), [workshop](https://github.com/Nicholaswogan/UofA_Photochem_Workshop), [data](https://github.com/Nicholaswogan/photochem_clima_data)
 
 Logging goes to **stderr** only (stdio JSON-RPC must not use stdout for logs).
 
@@ -63,7 +65,8 @@ Read one or many framework Markdown files in one call.
   "requests": [
     { "framework": "poseidon", "document_ids": ["POSEIDON_FORWARD_TUTORIALS_SUMMARIES"] },
     { "framework": "pandexo", "document_ids": ["pandexo_jwst_workflow", "jwst_running_pandexo"] },
-    { "framework": "vulcan", "document_ids": ["vulcan_overview_and_quickstart", "cfg_hd189"] }
+    { "framework": "vulcan", "document_ids": ["vulcan_overview_and_quickstart", "cfg_hd189"] },
+    { "framework": "photochem", "document_ids": ["PHOTOCHEM_TUTORIALS_SUMMARIES", "photochem_overview_and_quickstart"] }
   ]
 }
 ```

@@ -62,6 +62,16 @@ def test_direct_functions_return_real_docs():
     assert "Could not read" in bad
     assert "Available document_id" in bad
 
+    photochem_listing = list_framework_documents("photochem")
+    assert "PHOTOCHEM_TUTORIALS_SUMMARIES" in photochem_listing
+    assert "photochem_evoatmosphere_workflow" in photochem_listing
+
+    photochem_doc = read_framework_documentation(
+        "photochem", "photochem_overview_and_quickstart"
+    )
+    assert "EvoAtmosphere" in photochem_doc
+    assert "Could not read" not in photochem_doc
+
 
 def test_registration_targets_intended_agents():
     agents = {name: _make_agent(name) for name in

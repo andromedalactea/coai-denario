@@ -44,10 +44,10 @@ from dotenv import load_dotenv
 DENARIO_ROOT = Path("/home/andromedalactea/universityDevelops/thesis/coai/coai-denario")
 load_dotenv(override=True, dotenv_path=str(DENARIO_ROOT / ".env"))
 
-DEFAULT_LLM = "deepseek/deepseek-v4-flash"
-# Vision model for plot review inside get_paper (DeepSeek has no image endpoints).
-# Denario Gemini keys (direct Google API via GEMINI_API_KEY), not OpenRouter.
-VISION_LLM = os.getenv("VISION_LLM", "gemini-3-flash-preview")
+# OpenRouter model for method/results (slash → OPENROUTER_API_KEY).
+DEFAULT_LLM = os.getenv("DENARIO_LLM", "deepseek/deepseek-v4-flash")
+# get_paper only: openai/gpt-5.6-luna via OpenRouter (vision-capable).
+VISION_LLM = os.getenv("VISION_LLM", "openai/gpt-5.6-luna")
 TOP_N = int(os.getenv("DENARIO_OC_TOP_N", "1"))
 DENARIO_VERBOSE = os.getenv("DENARIO_VERBOSE", "1").lower() in {"1", "true", "yes"}
 
@@ -57,7 +57,7 @@ CONTEXT_FILE = Path(
     os.getenv("IAU404_CONTEXT_FILE") or (PROMPTS_DIR / "00_COMBINED_PLAYLIST.md")
 )
 # How many transcripts get spliced into the prompt for this run.
-NUM_VIDEOS = int(os.getenv("IAU404_NUM_VIDEOS", "1"))
+NUM_VIDEOS = int(os.getenv("IAU404_NUM_VIDEOS", "2"))
 USE_CONTEXT = os.getenv("IAU404_ENABLE", "1").lower() in {"1", "true", "yes"}
 
 
@@ -306,7 +306,10 @@ def main() -> None:
                 thread.show_results()
 
             _stage("get_paper (citation_source=coscientist)")
-            print(f"[config] get_paper llm={VISION_LLM} (direct Gemini via GEMINI_API_KEY)")
+            print(
+                f"[config] get_paper llm={VISION_LLM} "
+                f"(OpenRouter via OPENROUTER_API_KEY)"
+            )
             thread.get_paper(
                 journal=Journal.AAS,
                 llm=VISION_LLM,

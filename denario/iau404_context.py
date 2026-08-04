@@ -27,7 +27,7 @@ CONTEXT_PLACEHOLDER = "{{CONTEXT_FILE}}"
 
 # Default: how many talks are drawn at random per run.
 # Override with IAU404_NUM_VIDEOS (legacy alias: IAU404_MAX_VIDEOS).
-DEFAULT_MAX_VIDEOS = 1
+DEFAULT_MAX_VIDEOS = 2
 
 # Truncate any single talk longer than this (chars) so one outlier cannot
 # re-bloat the research goal. Override with IAU404_MAX_CHARS_PER_VIDEO.
@@ -332,7 +332,7 @@ def load_iau404_research_goal(
     Env overrides (when args are None):
       - ``IAU404_PROMPT_FILE`` / ``PROMPT_FILE``
       - ``IAU404_CONTEXT_FILE`` / ``CONTEXT_FILE``
-      - ``IAU404_NUM_VIDEOS`` / ``IAU404_MAX_VIDEOS`` (default 1)
+      - ``IAU404_NUM_VIDEOS`` / ``IAU404_MAX_VIDEOS`` (default 2)
       - ``IAU404_MAX_CHARS_PER_VIDEO`` (default 24000)
       - ``IAU404_VIDEO_INDICES`` (comma-separated, pins the exact talks)
       - ``IAU404_CHUNK_SEED`` (reproducible random draw)

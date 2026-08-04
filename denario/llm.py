@@ -85,6 +85,11 @@ gpt54nano = LLM(name="gpt-5.4-nano",
                 temperature=None)
 """`gpt-5.4-nano` model."""
 
+gpt56luna = LLM(name="openai/gpt-5.6-luna",
+                max_output_tokens=128000,
+                temperature=None)
+"""`openai/gpt-5.6-luna` model (OpenRouter)."""
+
 deepseekv4flashfree = LLM(name="deepseek/deepseek-v4-flash:free",
                           max_output_tokens=64000,
                           temperature=0.5)
@@ -130,6 +135,7 @@ models : Dict[str, LLM] = {
                             "gpt-5" : gpt5, 
                             "gpt-5-mini" : gpt5mini,
                             "gpt-5.4-nano" : gpt54nano,
+                            "openai/gpt-5.6-luna" : gpt56luna,
                             "deepseek/deepseek-v4-flash:free" : deepseekv4flashfree,
                             "deepseek/deepseek-v4-flash" : deepseekv4flash,
                             "deepseek/deepseek-v4-pro" : deepseekv4pro,

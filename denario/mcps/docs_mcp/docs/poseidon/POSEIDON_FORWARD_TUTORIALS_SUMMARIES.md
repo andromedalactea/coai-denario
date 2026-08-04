@@ -2,6 +2,8 @@
 
 Use this file as **cheap context** to decide whether to open a full split tutorial (notebook-derived Markdown). Each section summarizes the introduction and the highest-signal technical context. Full files live in the same directory and include all input cells (`create_*`, `define_model`, `make_atmosphere`, `read_opacities`, `compute_spectrum`, etc.).
 
+**Import (COAI):** package name is case-sensitive `POSEIDON` — use `from POSEIDON.core import ...`. Do not treat `No module named 'poseidon'` (lowercase) as missing install; see [poseidon_coai_runtime.md](poseidon_coai_runtime.md).
+
 **Convention:** Open the linked `*.md` when your task touches that workflow, API surface, or physics regime.
 
 **Index of split files:** [00_INDEX.md](00_INDEX.md)
@@ -312,6 +314,17 @@ For this POSEIDON summary file, the `document_id` is the markdown filename shown
 | Build / extend aerosol DB | [aerosol_database.md](aerosol_database.md) |
 | Directional crystalline aerosols | [aerosol_advanced_directionality.md](aerosol_advanced_directionality.md) |
 | Shiny gray decks | [reflection_emission_advanced_shiny_gray_decks.md](reflection_emission_advanced_shiny_gray_decks.md) |
+| COAI import / runtime contract | [poseidon_coai_runtime.md](poseidon_coai_runtime.md) |
+
+---
+
+## COAI runtime note
+
+## [poseidon_coai_runtime.md](poseidon_coai_runtime.md)
+
+- **document_id:** `poseidon_coai_runtime`
+- **What it covers:** case-sensitive `POSEIDON` import, lowercase alias, `POSEIDON_input_data` opacity checks, `FRAMEWORK_OK: poseidon`, when fallback is (and is not) allowed.
+- **Read this when:** `No module named 'poseidon'` / import-probe failures, or writing engineer step success criteria.
 
 ---
 
