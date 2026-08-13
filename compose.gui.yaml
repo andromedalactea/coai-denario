@@ -1,0 +1,12 @@
+# Streamlit GUI (legacy Denario app). Runtime pipeline: see compose.yaml / DOCKER.md.
+#
+#   docker compose -f compose.gui.yaml up
+services:
+  denario:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dev
+    ports:
+      - 8501:8501
+    volumes:
+      - .:/app

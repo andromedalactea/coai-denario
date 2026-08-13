@@ -7,22 +7,26 @@ full open-coscientist idea generation). Resume only when you explicitly pass
 Prerequisites:
   - Academic MCP running on ACADEMIC_MCP_SERVER_URL (default :8889)
     (only needed for a fresh idea run; not needed when ``--resume`` is used)
-  - coai/.venv activated with both packages installed editable
-  - coai-denario/.env merged with open-coscientist settings
+  - venv activated with denario + open-coscientist + cmbagent installed
+  - denario/.env (preferred) or parent workspace .env
 
 Usage:
-  source /home/andromedalactea/universityDevelops/thesis/coai/scripts/activate_coai.sh --check-mcp
+  source scripts/activate_coai.sh --check-mcp
 
   # Fresh full pipeline (default)
-  python coai-denario/tests/main_open_coscientist.py
+  python tests/main_open_coscientist.py
 
   # Resume an existing project (skip open-coscientist if idea.md exists)
-  python coai-denario/tests/main_open_coscientist.py --resume /path/to/oc_1783641246
+  python tests/main_open_coscientist.py --resume /path/to/oc_1783641246
 
   # Idea only (stop after open-coscientist)
-  python coai-denario/tests/main_open_coscientist.py --idea-only
+  python tests/main_open_coscientist.py --idea-only
 
-Env (coai-denario/.env) still controls OC hyperparameters, TOP_N, etc.
+  # Docker (from this repo root):
+  #   docker compose --profile oc run --rm denario \\
+  #     python tests/main_open_coscientist.py --idea-only
+
+Env (this repo's .env) still controls OC hyperparameters, TOP_N, etc.
 ``RESUME_PROJECT_DIR`` in .env is ignored unless you pass ``--resume``
 (optionally with no path to use that env value).
 """
@@ -41,8 +45,10 @@ from denario.idea_open_coscientist import has_coscientist_bibliography, load_cos
 from denario.iau404_context import load_iau404_research_goal, write_chunk_meta
 from dotenv import load_dotenv
 
-DENARIO_ROOT = Path("/home/andromedalactea/universityDevelops/thesis/coai/coai-denario")
-load_dotenv(override=True, dotenv_path=str(DENARIO_ROOT / ".env"))
+DENARIO_ROOT = Path(__file__).resolve().parents[1]
+PARENT = DENARIO_ROOT.parent
+load_dotenv(override=False, dotenv_path=str(DENARIO_ROOT / ".env"))
+load_dotenv(override=False, dotenv_path=str(PARENT / ".env"))
 
 # OpenRouter model for method/results (slash → OPENROUTER_API_KEY).
 DEFAULT_LLM = os.getenv("DENARIO_LLM", "deepseek/deepseek-v4-flash")

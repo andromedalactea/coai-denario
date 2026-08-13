@@ -1,0 +1,48 @@
+# Denario runtime image: system deps + entrypoint.
+# Python packages live in a named-volume .venv created by scripts/bootstrap_venv.sh.
+FROM python:3.12-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DENARIO_ROOT=/workspace \
+    COAI_ROOT=/workspace
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    gfortran \
+    cmake \
+    ninja-build \
+    git \
+    curl \
+    ca-certificates \
+    pkg-config \
+    libhdf5-dev \
+    libopenmpi-dev \
+    openmpi-bin \
+    libopenblas-dev \
+    liblapack-dev \
+    texlive-latex-base \
+    texlive-latex-recommended \
+    texlive-latex-extra \
+    texlive-fonts-recommended \
+    texlive-fonts-extra \
+    texlive-xetex \
+    texlive-science \
+    texlive-publishers \
+    texlive-plain-generic \
+    fonts-freefont-ttf \
+    fonts-dejavu \
+    fonts-liberation \
+    fonts-texgyre \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace
+
+COPY scripts/ /workspace/scripts/
+RUN chmod +x /workspace/scripts/*.sh
+
+ENTRYPOINT ["/workspace/scripts/docker_entrypoint.sh"]
+CMD ["python", "tests/main_open_coscientist.py"]

@@ -1,0 +1,9 @@
+# Critical pins matching the known-good host COAI .venv.
+# Used as documentation / optional `--constraint` input; bootstrap stages installs
+# and re-applies these pins after editable installs.
+openai==2.45.0
+mcp==1.27.1
+langchain-mcp-adapters==0.3.0
+litellm==1.80.17
+pandeia.engine==3.0
+pandexo.engine==3.0.0

@@ -1,9 +1,74 @@
+# Denario is the main tracked repo. Clone it, then:
+#   ./scripts/fetch_deps.sh
+#   docker compose build
+#   docker compose run --rm denario bootstrap
+#   docker compose --profile oc up -d mcp-academic
+#   docker compose --profile oc run --rm denario python tests/main_open_coscientist.py
+#
+# Streamlit GUI: docker compose -f compose.gui.yaml up
+
 services:
   denario:
     build:
       context: .
-      dockerfile: docker/Dockerfile.dev
-    ports:
-      - 8501:8501
+      dockerfile: docker/Dockerfile.runtime
+    working_dir: /workspace
+    env_file:
+      - .env
+    environment:
+      DENARIO_ROOT: /workspace
+      COAI_ROOT: /workspace
+      LD_LIBRARY_PATH: /workspace/.venv/lib:/workspace/.local/MultiNest/lib
+      PYTHONNOUSERSITE: "1"
+      POSEIDON_input_data: /data/poseidon_inputs
+      PYSYN_CDBS: /data/poseidon_inputs/stellar_grids/
+      pandeia_refdata: /data/pandeia_refdata
+      PANDEXO_PYSYN_CDBS: /data/pandexo_trds
+      ACADEMIC_MCP_SERVER_URL: http://mcp-academic:8889/mcp
     volumes:
-      - .:/app
+      - .:/workspace
+      - denario_venv:/workspace/.venv
+      - ${HOST_CMBAGENT:-./.deps/cmbagent}:/workspace/.deps/cmbagent
+      - ${HOST_OPEN_COSCIENTIST:-./.deps/coai-open-coscientist}:/workspace/.deps/coai-open-coscientist
+      - ${HOST_POSEIDON:-./.deps/POSEIDON}:/workspace/.deps/POSEIDON
+      - ${HOST_POSEIDON_INPUTS}:/data/poseidon_inputs:ro
+      - ${HOST_PANDEIA_REFDATA}:/data/pandeia_refdata:ro
+      - ${HOST_PANDEXO_TRDS}:/data/pandexo_trds:ro
+      - ${HOST_THESIS_ROOT:-/mnt/d/thesis}:/mnt/d/thesis:ro
+    entrypoint: ["/workspace/scripts/docker_entrypoint.sh"]
+    command: ["python", "tests/main_open_coscientist.py"]
+    depends_on:
+      mcp-academic:
+        condition: service_started
+        required: false
+
+  mcp-academic:
+    profiles: ["oc"]
+    build:
+      context: ${HOST_OPEN_COSCIENTIST:-./.deps/coai-open-coscientist}
+      dockerfile: mcps/mcp_server_academic/Dockerfile
+    env_file:
+      - .env
+    environment:
+      COSCIENTIST_ACADEMIC_MCP_PORT: "8889"
+      SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
+    ports:
+      - "${MCP_ACADEMIC_HOST_PORT:-8889}:8889"
+    volumes:
+      - ${HOST_OPEN_COSCIENTIST:-./.deps/coai-open-coscientist}/mcps/mcp_server_academic/cache:/app/mcp_server_academic/cache
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import httpx; httpx.get('http://localhost:8889', timeout=5.0)",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
+
+volumes:
+  denario_venv:

@@ -1,8 +1,12 @@
 # Docker
 
-You can run Denario in a [Docker](https://www.docker.com/) image, which includes all the required dependencies for Denario including LaTeX.
+Two images:
+
+- **Runtime pipeline** (this fork; Open Coscientist + science frameworks): see [DOCKER.md](../DOCKER.md). That is the default `docker compose` file (`compose.yaml`).
+- **Streamlit GUI** (upstream Denario app): `docker compose -f compose.gui.yaml up`
 
 ## Pull a Docker image
+
 
 You can get a Docker image from the [Docker Hub](https://hub.docker.com/r/pablovd/denario). Pull the image with:
 
@@ -66,17 +70,17 @@ A simpler way to run the local image is with [Docker Compose](https://docs.docke
 - GUI
 
 ```bash
-docker compose up
+docker compose -f compose.gui.yaml up
 ```
 
 or
 
 ```bash
-docker compose run --rm denario
+docker compose -f compose.gui.yaml run --rm denario
 ```
 
 - Interactive (terminal)
 
 ```bash
-docker compose run --rm denario bash
+docker compose -f compose.gui.yaml run --rm denario bash
 ```

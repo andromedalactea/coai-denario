@@ -207,6 +207,11 @@ Project*
 
 uv.lock
 
+# Runtime helper clones (cmbagent, open-coscientist, POSEIDON)
+.deps/
+.photochem_conda_fetch/
+.micromamba_bin/
+
 project*
 
 *cmbagent_output
