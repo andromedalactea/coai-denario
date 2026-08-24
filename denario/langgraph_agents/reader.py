@@ -1,11 +1,11 @@
 import os
 from langchain_core.runnables import RunnableConfig
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
 from langchain_anthropic import ChatAnthropic
 
 from .parameters import GraphState
 from ..config import INPUT_FILES, IDEA_FILE, METHOD_FILE, LITERATURE_FILE, REFEREE_FILE, PAPER_FOLDER
+from ..utils import build_chat_openai
 
 def preprocess_node(state: GraphState, config: RunnableConfig):
     """
@@ -19,6 +19,7 @@ def preprocess_node(state: GraphState, config: RunnableConfig):
     # set the LLM
     model_name = state["llm"]["model"]
     uses_openrouter = "/" in model_name
+    reasoning_effort = state["llm"].get("reasoning_effort")
 
     if 'gemini' in model_name:
         if not state["keys"].GEMINI:
@@ -30,17 +31,23 @@ def preprocess_node(state: GraphState, config: RunnableConfig):
     elif uses_openrouter:
         if not state["keys"].OPENROUTER:
             raise ValueError("Missing OPENROUTER_API_KEY for OpenRouter model.")
-        state['llm']['llm'] = ChatOpenAI(model=model_name,
-                                         temperature=state['llm']['temperature'],
-                                         base_url="https://openrouter.ai/api/v1",
-                                         api_key=state["keys"].OPENROUTER)
+        state['llm']['llm'] = build_chat_openai(
+            model_name,
+            state['llm']['temperature'],
+            state["keys"].OPENROUTER,
+            base_url="https://openrouter.ai/api/v1",
+            reasoning_effort=reasoning_effort,
+        )
 
     elif any(key in model_name for key in ['gpt', 'o3']):
         if not state["keys"].OPENAI:
             raise ValueError("Missing OPENAI_API_KEY for OpenAI model.")
-        state['llm']['llm'] = ChatOpenAI(model=state['llm']['model'],
-                                         temperature=state['llm']['temperature'],
-                                         openai_api_key=state["keys"].OPENAI)
+        state['llm']['llm'] = build_chat_openai(
+            state['llm']['model'],
+            state['llm']['temperature'],
+            state["keys"].OPENAI,
+            reasoning_effort=reasoning_effort,
+        )
                     
     elif 'claude' in model_name  or 'anthropic' in model_name :
         if not state["keys"].ANTHROPIC:

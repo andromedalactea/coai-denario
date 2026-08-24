@@ -44,7 +44,7 @@ load_dotenv(override=False, dotenv_path=str(PARENT / ".env"))
 # Cheap default text LLM for Denario + cmbagent steps (OpenRouter). Override with
 # DEFAULT_LLM / VISION_LLM env vars. Plot review needs a vision-capable model.
 DEFAULT_LLM = os.getenv("DEFAULT_LLM", "deepseek/deepseek-v4-flash")
-VISION_LLM = os.getenv("VISION_LLM", "gemini-3-flash-preview")
+VISION_LLM = os.getenv("VISION_LLM", "gpt-5.6-luna")
 
 
 def _prepend_env_path(var_name: str, value: str) -> None:

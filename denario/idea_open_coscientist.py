@@ -28,16 +28,45 @@ COSCIENTIST_SUMMARY = "summary.json"
 COSCIENTIST_REFS = "references.json"
 COSCIENTIST_HYP = "selected_hypothesis.json"
 
-# Package root of the editable open-coscientist install (sibling of coai-denario).
-_DEFAULT_OC_ROOT = REPO_DIR.parent / "coai-open-coscientist"
-_DEFAULT_TOOLS_CONFIG = (
-    _DEFAULT_OC_ROOT
-    / "src"
+_ACADEMIC_TOOLS_REL = (
+    Path("src")
     / "open_coscientist"
     / "config"
     / "examples"
     / "academic_semantic_scholar.yaml"
 )
+
+
+def _candidate_oc_roots() -> list[Path]:
+    """Locate the open-coscientist checkout (sibling, Docker bind-mount, or env)."""
+    roots: list[Path] = []
+    for env_name in ("COSCIENTIST_ROOT", "HOST_OPEN_COSCIENTIST"):
+        raw = (os.getenv(env_name) or "").strip()
+        if raw:
+            roots.append(Path(raw))
+    roots.extend(
+        [
+            REPO_DIR / ".deps" / "coai-open-coscientist",
+            REPO_DIR.parent / "coai-open-coscientist",
+        ]
+    )
+    seen: set[str] = set()
+    out: list[Path] = []
+    for root in roots:
+        key = str(root)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(root)
+    return out
+
+
+def _default_academic_tools_config() -> Path:
+    for root in _candidate_oc_roots():
+        path = root / _ACADEMIC_TOOLS_REL
+        if path.is_file():
+            return path
+    return _candidate_oc_roots()[-1] / _ACADEMIC_TOOLS_REL
 
 
 @dataclass
@@ -361,11 +390,14 @@ def resolve_tools_config(tools_config: str | Path | None = None) -> str:
         path = Path(env_path).expanduser().resolve()
         if path.is_file():
             return str(path)
-    if _DEFAULT_TOOLS_CONFIG.is_file():
-        return str(_DEFAULT_TOOLS_CONFIG.resolve())
+    default_path = _default_academic_tools_config()
+    if default_path.is_file():
+        return str(default_path.resolve())
     raise FileNotFoundError(
-        "Could not locate academic_semantic_scholar.yaml. "
-        "Pass tools_config=... or set COSCIENTIST_TOOLS_CONFIG."
+        "Could not locate academic_semantic_scholar.yaml "
+        f"(looked at {default_path}). "
+        "Pass tools_config=..., set COSCIENTIST_TOOLS_CONFIG, or bind-mount "
+        "open-coscientist at /workspace/.deps/coai-open-coscientist."
     )
 
 

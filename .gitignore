@@ -12,7 +12,8 @@ Error.txt
 */Temp
 gemini.json
 *_env/
-
+.coscientist_cache/*
+.coscientist_prompts/*
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -222,3 +223,6 @@ DenarioPaperPage/
 DenarioExamplePapers/
 HFDenario/
 .mkdocs.yml.swp
+
+# Local GPU overlay written by scripts/sync_gpu_compose.sh when nvidia-smi works.
+compose.override.yaml

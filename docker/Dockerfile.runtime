@@ -32,10 +32,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     texlive-science \
     texlive-publishers \
     texlive-plain-generic \
+    texlive-bibtex-extra \
     fonts-freefont-ttf \
     fonts-dejavu \
     fonts-liberation \
     fonts-texgyre \
+    && command -v xelatex \
+    && command -v bibtex \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 

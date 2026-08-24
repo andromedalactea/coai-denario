@@ -52,8 +52,8 @@ load_dotenv(override=False, dotenv_path=str(PARENT / ".env"))
 
 # OpenRouter model for method/results (slash → OPENROUTER_API_KEY).
 DEFAULT_LLM = os.getenv("DENARIO_LLM", "deepseek/deepseek-v4-flash")
-# get_paper only: openai/gpt-5.6-luna via OpenRouter (vision-capable).
-VISION_LLM = os.getenv("VISION_LLM", "openai/gpt-5.6-luna")
+# get_paper only: official OpenAI gpt-5.6-luna with high reasoning effort.
+VISION_LLM = os.getenv("VISION_LLM", "gpt-5.6-luna")
 TOP_N = int(os.getenv("DENARIO_OC_TOP_N", "1"))
 DENARIO_VERBOSE = os.getenv("DENARIO_VERBOSE", "1").lower() in {"1", "true", "yes"}
 
@@ -314,7 +314,7 @@ def main() -> None:
             _stage("get_paper (citation_source=coscientist)")
             print(
                 f"[config] get_paper llm={VISION_LLM} "
-                f"(OpenRouter via OPENROUTER_API_KEY)"
+                f"(official OpenAI API via OPENAI_API_KEY, high reasoning effort)"
             )
             thread.get_paper(
                 journal=Journal.AAS,

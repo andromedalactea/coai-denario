@@ -6,18 +6,20 @@ from .journal import Journal, LatexPresets
 
 latex_none = LatexPresets(article="article",
                          affiliation=lambda x: rf"\date{{{x}}}",
+                         usepackage=r"\usepackage{coai_xelatex_fonts}",
                          abstract=lambda x: f"\\maketitle\n\\begin{{abstract}}\n{x}\n\\end{{abstract}}\n",
                          bibliographystyle=r"\bibliographystyle{unsrt}",
+                         files=['coai_xelatex_fonts.sty'],
                          )
 """No Latex preset"""
 
 latex_aas = LatexPresets(article="aastex631",
                          layout="twocolumn",
-                         usepackage=r"\usepackage{aas_macros}",
+                         usepackage=r"\usepackage{aas_macros}" + "\n" + r"\usepackage{coai_xelatex_fonts}",
                          abstract=lambda x: f"\\begin{{abstract}}\n{x}\n\\end{{abstract}}\n",
                          keywords=lambda x: f"\\keywords{{{x}}}",
                          bibliographystyle=r"\bibliographystyle{aasjournal}",
-                         files=['aasjournal.bst', 'aastex631.cls', 'aas_macros.sty'],
+                         files=['aasjournal.bst', 'aastex631.cls', 'aas_macros.sty', 'coai_xelatex_fonts.sty'],
                          )
 """AAS Latex preset"""
 
@@ -59,11 +61,11 @@ latex_neurips = LatexPresets(article="article",
 
 latex_pasj = LatexPresets(article="pasj01",
                          layout="twocolumn",
-                         usepackage=r"\usepackage{aas_macros}",
+                         usepackage=r"\usepackage{aas_macros}" + "\n" + r"\usepackage{coai_xelatex_fonts}",
                          affiliation=lambda x: rf"\altaffiltext{{1}}{{{x}}}",
                          abstract=lambda x: f"\\maketitle\n\\begin{{abstract}}\n{x}\n\\end{{abstract}}",
                          bibliographystyle=r"\bibliographystyle{aasjournal}",
-                         files=['aasjournal.bst', 'pasj01.cls', 'aas_macros.sty'],
+                         files=['aasjournal.bst', 'pasj01.cls', 'aas_macros.sty', 'coai_xelatex_fonts.sty'],
                          )
 """PASJ Latex preset"""
 

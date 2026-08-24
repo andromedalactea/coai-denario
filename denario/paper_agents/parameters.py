@@ -66,6 +66,7 @@ class LLM(TypedDict):
     max_output_tokens: int
     llm: Any
     temperature: float
+    reasoning_effort: str
 
 # TIME class
 class TIME(TypedDict):

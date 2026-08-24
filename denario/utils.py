@@ -27,6 +27,42 @@ def llm_parser(llm: LLM | str) -> LLM:
             raise KeyError(f"LLM '{llm}' not available. Please select from: {list(models.keys())}")
     return llm
 
+
+def llm_runtime_fields(llm: LLM, *, stream_verbose: bool | None = None) -> dict:
+    """Build the graph-state LLM dict, including optional reasoning effort."""
+    fields = {
+        "model": llm.name,
+        "temperature": llm.temperature,
+        "max_output_tokens": llm.max_output_tokens,
+        "reasoning_effort": getattr(llm, "reasoning_effort", None),
+    }
+    if stream_verbose is not None:
+        fields["stream_verbose"] = stream_verbose
+    return fields
+
+
+def build_chat_openai(
+    model_name: str,
+    temperature,
+    api_key: str,
+    *,
+    base_url: str | None = None,
+    reasoning_effort: str | None = None,
+):
+    """Construct ChatOpenAI, omitting temperature when the model rejects it."""
+    from langchain_openai import ChatOpenAI
+
+    kwargs: dict = {"model": model_name, "api_key": api_key}
+    if base_url:
+        kwargs["base_url"] = base_url
+    if temperature is not None:
+        kwargs["temperature"] = temperature
+    if reasoning_effort is None and model_name == "gpt-5.6-luna":
+        reasoning_effort = "high"
+    if reasoning_effort:
+        kwargs["reasoning_effort"] = reasoning_effort
+    return ChatOpenAI(**kwargs)
+
 def extract_file_paths(markdown_text):
     """
     Extract the bulleted file paths from markdown text 

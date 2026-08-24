@@ -39,6 +39,7 @@ class LLM(TypedDict):
     llm: Any
     temperature: float
     stream_verbose: bool
+    reasoning_effort: str
 
 # Idea class
 class IDEA(TypedDict):

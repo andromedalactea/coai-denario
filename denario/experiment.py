@@ -15,6 +15,7 @@ if not hasattr(cmbagent, "deep_research"):
 
 from .key_manager import KeyManager
 from .prompts.experiment import experiment_planner_prompt, experiment_engineer_prompt, experiment_researcher_prompt
+from .runtime_hardware import probe_cuda
 from .utils import create_work_dir, get_task_result
 
 class Experiment:
@@ -53,6 +54,16 @@ class Experiment:
         self.restart_at_step = restart_at_step
         if hardware_constraints is None:
             hardware_constraints = ""
+        cuda = probe_cuda()
+        cuda_hw = cuda.hardware_constraints()
+        if cuda_hw:
+            if hardware_constraints.strip():
+                hardware_constraints = hardware_constraints.rstrip() + "\n" + cuda_hw
+            else:
+                hardware_constraints = cuda_hw
+            print(f"[hardware] CUDA detected — agents will be told: {cuda.gpus}")
+        else:
+            print("[hardware] CUDA not detected — agents will not be told a GPU exists")
         self.hardware_constraints = hardware_constraints
         self.max_n_attempts = max_n_attempts
         self.max_n_steps = max_n_steps
@@ -157,6 +168,7 @@ class Experiment:
             "- Only print `FRAMEWORK_OK: photochem` after a successful Photochem solver call "
             "(`find_steady_state`, climate `surface_temperature`/`RCE`, or documented gas-giant solve).\n"
         )
+        self.engineer_append_instructions += cuda.engineer_instructions()
         self.researcher_append_instructions = experiment_researcher_prompt.format(
             research_idea = research_idea,
             methodology = methodology,

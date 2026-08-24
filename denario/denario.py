@@ -26,7 +26,7 @@ from .idea import Idea
 from .method import Method
 from .experiment import Experiment
 from .paper_agents.agents_graph import build_graph
-from .utils import llm_parser, input_check, check_file_paths, in_notebook
+from .utils import llm_parser, input_check, check_file_paths, in_notebook, llm_runtime_fields
 from .langgraph_agents.agents_graph import build_lg_graph
 from .framework_docs_context import (
     build_docs_requests,
@@ -779,10 +779,7 @@ class Denario:
             "task": "idea_generation",
             "files":{"Folder": self.project_dir,
                      "data_description": f_data_description}, #name of project folder
-            "llm": {"model": llm.name,                #name of the LLM model to use
-                    "temperature": llm.temperature,
-                    "max_output_tokens": llm.max_output_tokens,
-                    "stream_verbose": verbose},
+            "llm": llm_runtime_fields(llm, stream_verbose=verbose),
             "keys": self.keys,
             "idea": {"total_iterations": iterations},
         }
@@ -904,10 +901,7 @@ class Denario:
             "files":{"Folder": self.project_dir, #name of project folder
                      "data_description": f_data_description,
                      "idea": f_idea}, 
-            "llm": {"model": llm.name,                #name of the LLM model to use
-                    "temperature": llm.temperature,
-                    "max_output_tokens": llm.max_output_tokens,
-                    "stream_verbose": verbose},
+            "llm": llm_runtime_fields(llm, stream_verbose=verbose),
             "keys": self.keys,
             "literature": {"max_iterations": max_iterations},
             "idea": {"total_iterations": 4},
@@ -1057,10 +1051,7 @@ class Denario:
             "files":{"Folder": self.project_dir,              #name of project folder
                      "data_description": f_data_description,
                      "idea": f_idea}, 
-            "llm": {"model": llm.name,                #name of the LLM model to use
-                    "temperature": llm.temperature,
-                    "max_output_tokens": llm.max_output_tokens,
-                    "stream_verbose": verbose},
+            "llm": llm_runtime_fields(llm, stream_verbose=verbose),
             "keys": self.keys,
             "idea": {"total_iterations": 4},
         }
@@ -1270,9 +1261,7 @@ class Denario:
         # Initialize the state
         input_state = {
             "files":{"Folder": self.project_dir}, #name of project folder
-            "llm": {"model": llm.name,  #name of the LLM model to use
-                    "temperature": llm.temperature,
-                    "max_output_tokens": llm.max_output_tokens},
+            "llm": llm_runtime_fields(llm),
             "paper":{"journal": journal, "add_citations": add_citations,
                      "cmbagent_keywords": cmbagent_keywords,
                      "citation_source": citation_source},
@@ -1319,10 +1308,7 @@ class Denario:
             "task": "referee",
             "files":{"Folder": self.project_dir,  #name of project folder
                      "data_description": f_data_description}, 
-            "llm": {"model": llm.name,                #name of the LLM model to use
-                    "temperature": llm.temperature,
-                    "max_output_tokens": llm.max_output_tokens,
-                    "stream_verbose": verbose},
+            "llm": llm_runtime_fields(llm, stream_verbose=verbose),
             "keys": self.keys,
             "referee": {"paper_version": 2},
         }

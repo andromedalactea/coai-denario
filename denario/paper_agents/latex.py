@@ -291,8 +291,13 @@ def compile_tex_document(state: dict, doc_name: str, doc_folder: str) -> None:
     bib_path = os.path.join(state['files']['Temp'], "bibliography.bib")
 
     def run_xelatex(pass_num=None):
-        result = subprocess.run(["xelatex", doc_name], cwd=doc_folder,
-                                input="\n", capture_output=True, text=True)
+        result = subprocess.run(
+            ["xelatex", "-interaction=nonstopmode", "-file-line-error", doc_name],
+            cwd=doc_folder,
+            input="\n",
+            capture_output=True,
+            text=True,
+        )
         if result.returncode != 0:
             print("❌", end="", flush=True)
             clean_files(doc_name, doc_folder)

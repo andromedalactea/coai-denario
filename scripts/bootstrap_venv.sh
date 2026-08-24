@@ -35,6 +35,11 @@ need_cmd "${PYTHON_BIN}"
 need_cmd git
 need_cmd curl
 
+if ! command -v xelatex >/dev/null 2>&1; then
+  die "xelatex is not on PATH. Install texlive-xetex (the runtime Docker image already includes it)."
+fi
+log "xelatex: $(command -v xelatex)"
+
 git config --global --add safe.directory '*' >/dev/null 2>&1 || true
 git config --global --add safe.directory "${DENARIO_ROOT}" >/dev/null 2>&1 || true
 
@@ -71,7 +76,8 @@ fi
 export LD_LIBRARY_PATH="${NEW_LD}"
 
 log "Upgrading pip tooling"
-python -m pip install --upgrade pip wheel setuptools
+# Keep setuptools in the pkg_resources range: PandExo still imports pkg_resources.
+python -m pip install --upgrade pip wheel "setuptools>=70,<82"
 
 install_editable() {
   local path="$1"
@@ -150,6 +156,20 @@ esac
 
 log "Installing PandExo / Pandeia (${PANDEXO_SPEC}, ${PANDEIA_SPEC})"
 python -m pip install "${PANDEIA_SPEC}" "${PANDEXO_SPEC}"
+# PandExo/Pandeia may pull numpy 2.x; POSEIDON 1.4 requires numpy<2.
+log "Pinning numpy<2 for POSEIDON compatibility"
+python -m pip install "numpy>=1.26.4,<2"
+
+if [[ "${SKIP_MULTINEST:-0}" != "1" ]]; then
+  log "Building MultiNest into ${DENARIO_ROOT}/.local/MultiNest"
+  "${SCRIPT_DIR}/install_multinest.sh" "${DENARIO_ROOT}/.local/MultiNest"
+  MULTINEST_LIB="${DENARIO_ROOT}/.local/MultiNest/lib"
+  if [[ -d "${MULTINEST_LIB}" ]]; then
+    export LD_LIBRARY_PATH="${VENV_LIB}:${MULTINEST_LIB}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  fi
+else
+  log "Skipping MultiNest (SKIP_MULTINEST=1)"
+fi
 
 if [[ "${SKIP_PHOTOCHEM}" != "1" ]]; then
   log "Installing Photochem into venv (conda-forge transplant)"
@@ -160,6 +180,18 @@ if [[ "${SKIP_PHOTOCHEM}" != "1" ]]; then
 else
   log "Skipping Photochem (SKIP_PHOTOCHEM=1)"
 fi
+
+# Science libraries the experiment-engineer agents import (COBRApy, RDKit, Cantera,
+# pyinform). PandExo is already installed above; pkg_resources comes from setuptools.
+log "Installing agent science extras (cobra, rdkit, cantera, pyinform)"
+python -m pip install \
+  "setuptools>=70,<82" \
+  "cobra" \
+  "rdkit" \
+  "cantera" \
+  "pyinform"
+log "Re-pinning numpy<2 after extras (POSEIDON / Photochem)"
+python -m pip install "numpy>=1.26.4,<2"
 
 if [[ "${SKIP_VERIFY}" != "1" ]]; then
   log "Verifying imports"
@@ -174,6 +206,12 @@ mods = [
     "photochem",
     "pandexo.engine",
     "pandeia.engine",
+    "pymultinest",
+    "pkg_resources",
+    "cobra",
+    "rdkit",
+    "cantera",
+    "pyinform",
 ]
 for candidate in ("open_coscientist", "opencoscientist", "coscientist"):
     try:

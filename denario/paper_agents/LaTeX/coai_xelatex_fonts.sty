@@ -1,0 +1,34 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesPackage{coai_xelatex_fonts}[2026/08/24 Times-like body text for XeLaTeX papers]
+
+% AASTeX captions already use a small sans face (\sfdefault). Without fontspec,
+% XeLaTeX often falls back to the same sans TTF for body text, so the article
+% looks like figure captions. Load a Times clone for roman and keep sans for
+% captions/UI.
+\RequirePackage{fontspec}
+\defaultfontfeatures{Ligatures=TeX}
+
+\IfFontExistsTF{TeX Gyre Termes}{
+  \setmainfont{TeX Gyre Termes}
+  \IfFontExistsTF{TeX Gyre Heros}{
+    \setsansfont{TeX Gyre Heros}[Scale=MatchLowercase]
+  }{}
+}{
+  \IfFontExistsTF{Liberation Serif}{
+    \setmainfont{Liberation Serif}
+    \IfFontExistsTF{Liberation Sans}{
+      \setsansfont{Liberation Sans}[Scale=MatchLowercase]
+    }{}
+  }{
+    \IfFontExistsTF{FreeSerif}{
+      \setmainfont{FreeSerif}
+      \IfFontExistsTF{FreeSans}{
+        \setsansfont{FreeSans}[Scale=MatchLowercase]
+      }{}
+    }{}
+  }
+}
+
+\renewcommand{\familydefault}{\rmdefault}
+
+\endinput

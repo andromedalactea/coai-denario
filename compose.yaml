@@ -5,6 +5,10 @@
 #   docker compose --profile oc up -d mcp-academic
 #   docker compose --profile oc run --rm denario python tests/main_open_coscientist.py
 #
+# GPU: if `nvidia-smi` works on the host, scripts/sync_gpu_compose.sh writes
+# compose.override.yaml (gitignored) so the denario service gets `gpus: all`.
+# Agents are told about CUDA only when nvidia-smi also works *inside* the container.
+#
 # Streamlit GUI: docker compose -f compose.gui.yaml up
 
 services:
@@ -25,6 +29,8 @@ services:
       pandeia_refdata: /data/pandeia_refdata
       PANDEXO_PYSYN_CDBS: /data/pandexo_trds
       ACADEMIC_MCP_SERVER_URL: http://mcp-academic:8889/mcp
+      COSCIENTIST_ROOT: /workspace/.deps/coai-open-coscientist
+      COSCIENTIST_TOOLS_CONFIG: /workspace/.deps/coai-open-coscientist/src/open_coscientist/config/examples/academic_semantic_scholar.yaml
     volumes:
       - .:/workspace
       - denario_venv:/workspace/.venv
@@ -35,11 +41,12 @@ services:
       - ${HOST_PANDEIA_REFDATA}:/data/pandeia_refdata:ro
       - ${HOST_PANDEXO_TRDS}:/data/pandexo_trds:ro
       - ${HOST_THESIS_ROOT:-/mnt/d/thesis}:/mnt/d/thesis:ro
+      - ${HOST_PHOTOCHEM_FETCH:-./.photochem_conda_fetch}:/workspace/.photochem_conda_fetch
     entrypoint: ["/workspace/scripts/docker_entrypoint.sh"]
     command: ["python", "tests/main_open_coscientist.py"]
     depends_on:
       mcp-academic:
-        condition: service_started
+        condition: service_healthy
         required: false
 
   mcp-academic:
@@ -52,6 +59,10 @@ services:
     environment:
       COSCIENTIST_ACADEMIC_MCP_PORT: "8889"
       SEMANTIC_SCHOLAR_API_KEY: ${SEMANTIC_SCHOLAR_API_KEY:-}
+      UNPAYWALL_EMAIL: ${UNPAYWALL_EMAIL:-coscientist@localhost}
+      RERANKER_MODEL: ${RERANKER_MODEL:-openrouter/deepseek/deepseek-v4-flash}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     ports:
       - "${MCP_ACADEMIC_HOST_PORT:-8889}:8889"
     volumes:
