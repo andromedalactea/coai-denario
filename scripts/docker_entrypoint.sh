@@ -88,6 +88,11 @@ source "${VENV_DIR}/bin/activate"
 ensure_ld_library_path
 export PATH="${VENV_DIR}/bin:${PATH}"
 
+python - <<'PY' || true
+from denario.pandexo_runtime import install_site_pth
+install_site_pth()
+PY
+
 if [[ "$#" -eq 0 ]]; then
   set -- python tests/main_open_coscientist.py
 fi

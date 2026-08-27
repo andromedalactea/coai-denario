@@ -228,6 +228,16 @@ def main() -> None:
         else:
             print("[config] mode=FRESH (clean run from scratch)")
 
+        from denario.pandexo_runtime import install_site_pth, preflight
+
+        install_site_pth()
+        try:
+            preflight(full_run=os.environ.get("PANDEXO_FULL_SMOKE", "").strip() in {"1", "true", "yes"})
+            print("[log] PandExo preflight passed (shared venv + mounted data).")
+        except Exception as exc:
+            print(f"[error] PandExo preflight failed: {exc}")
+            raise SystemExit(1) from exc
+
         den = Denario(project_dir=project_dir)
 
         prompt = _build_research_goal(Path(project_dir))

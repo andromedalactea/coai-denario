@@ -1075,7 +1075,7 @@ class Denario:
                     planner_model: LLM | str = models["gpt-5.4-nano"],
                     plan_reviewer_model: LLM | str = models["gpt-5.4-nano"],
                     max_n_attempts: int = 10,
-                    max_n_steps: int = 6,   
+                    max_n_steps: int = 8,   
                     orchestration_model: LLM | str = models["gpt-5.4-nano"],
                     formatter_model: LLM | str = models["gpt-5.4-nano"],
                     plot_reviewer_model: LLM | str | None = None,
@@ -1096,12 +1096,13 @@ class Denario:
             formatter_model: the LLM model to be used for the formatting of the responses of the agents.
             max_n_attempts: the maximum number of attempts to execute code within one step if the code execution fails.
             max_n_steps: the maximum number of steps in the workflow.
-            plot_reviewer_model: optional vision-capable LLM used to visually
-                review every generated figure for publication rendering quality.
-                When a figure is judged not acceptable (e.g. empty axes, missing
-                bars, unreadable labels, wrong scale), the step is retried like a
-                code-execution error and the engineer fixes the plotting code.
-                When ``None`` (default), the figure-quality gate is disabled.
+            plot_reviewer_model: optional vision-capable LLM used as a
+                scientific figure critic after each successful code run.
+                Empty axes, placeholder plots, or figures with no preprint-usable
+                information are treated like errors (NEEDS_FIX retries the
+                plotting code; DROP excludes the figure). Accepted figures get
+                a detailed dossier that the paper writer uses. When ``None``
+                (default), the figure-quality gate is disabled.
             skills: names of skills to activate for this run (e.g. ``["best_plots"]``).
                 Defaults to the skills set on the Denario instance. See
                 ``Denario.available_skills()``.
@@ -1267,6 +1268,7 @@ class Denario:
                      "citation_source": citation_source},
             "keys": self.keys,
             "writer": writer,
+            "figures": {"brief": "", "dossiers": []},
         }
 
         # Run the graph

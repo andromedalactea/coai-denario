@@ -3,7 +3,7 @@ from denario import Denario, Journal
 den = Denario()
 
 data_description = r"""
-Write a short paper on harmonic oscillators. Generate several plots. Generate some data, which should not take more than 3 minutes to generate. 
+Write a short paper on harmonic oscillators. Generate 1-2 preprint-quality plots that carry the argument (not several weak plots). Generate some data, which should not take more than 3 minutes to generate. 
 """
 
 den.set_data_description(data_description = data_description)

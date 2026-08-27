@@ -1,5 +1,7 @@
 from langchain_core.messages import HumanMessage, SystemMessage
 
+from .figure_context import figure_brief_block
+
 
 def idea_prompt(topic):
     return [
@@ -68,7 +70,7 @@ Given the idea, methods, and results below, get a title and write an abstract fo
 - Briefly describe the problem
 - Briefly describe how we try to solve it
 - Mention the dataset and methods used
-- Briefly describe the results
+- Briefly describe the results, including the key findings that the selected figures actually show
 - Write the abstract in LaTex
 - Do not write equations or citations in the abstract
 - Abstract should be a single paragraph, no sections, subsections, or breaks between lines.
@@ -82,6 +84,7 @@ Methods:
 
 Results:
 {state['idea']['Results']}
+{figure_brief_block(state)}
 
 **Respond in exactly this format**
 
@@ -105,6 +108,7 @@ Methods:
 
 Results:
 {state['idea']['Results']}
+{figure_brief_block(state)}
 
 Previous abstract:
 {state['paper']['Abstract']}
@@ -153,12 +157,13 @@ In <INTRODUCTION>, place the introduction of the paper. Please, follow these gui
 - Expand on the key points mentioned in the abstract, providing more background and context as appropriate for an introduction.
 - Describe what is the problem and why it is difficult
 - Describe how we attempt to solve it in this paper
-- Describe how we verify that we have solved the problem
+- Describe how we verify that we have solved the problem, referring to the selected figures when they exist
 - Do not create subsections
 - Do not add citations 
 - Do not create commands, e.g. \MBH
 
 Please make sure the introduction reads smoothly and is well-motivated. If you use equations, please write them in LaTeX.
+{figure_brief_block(state)}
 """)]
 
 
@@ -194,12 +199,13 @@ In <INTRODUCTION>, place the new Introduction of the paper. Follow these guideli
 - Expand on the key points mentioned in the abstract, providing more background and context as appropriate for an introduction
 - Describe what is the problem and why it is difficult
 - Describe how we attempt to solve it in this paper
-- Describe how we verify that we have solved the problem
+- Describe how we verify that we have solved the problem, referring to the selected figures when they exist
 - Do not create subsections
 - Do not add citations 
 - Do not create commands, e.g. \MBH
 
 Please make sure the introduction reads smoothly and is well-motivated. If you use equations, please write them in LaTex.
+{figure_brief_block(state)}
 """)]
 
 
@@ -219,6 +225,7 @@ Paper introduction:
 
 Short description of paper methods:
 {state['idea']['Methods']}
+{figure_brief_block(state)}
 
 Respond in this format:
 
@@ -234,6 +241,7 @@ Follow these guidelines:
 - Do not write citations. References will be added later on
 - Do not create command, e.g. \MBH
 - Try to connect the text in this section with the one in the introduction
+- Mention only the analysis choices needed to understand the selected figures
 - Do not write subsections titles in capital letters
 - The first letter of subsection titles should be in capital
 - The text you write, is going to be placed inside a section of a LaTeX paper. Thus, you can create subsections and subsubsections, but not sections.
@@ -242,7 +250,7 @@ Follow these guidelines:
 
 def results_prompt(state):
 
-    return [SystemMessage(content="""You are a {state['writer']}"""),
+    return [SystemMessage(content=f"""You are a {state['writer']}"""),
             HumanMessage(content=rf"""Given the paper title, abstract, introduction, and short results below, write the results section for a scientific paper. Describe in detail the results obtained and try to intepret them
 
 Paper title: 
@@ -259,6 +267,7 @@ Paper methods:
 
 Paper short results: 
 {state['idea']['Results']}
+{figure_brief_block(state)}
 
 Respond in this format:
 
@@ -271,8 +280,9 @@ In <Results> put the results section written in LaTeX.
 Follow these guidelines:
 - Write in LaTex
 - Explain carefully the results obtained
-- Do not add plots or placeholders for plots. Plots will be added later on
-- Describe what we have learned from the results
+- Argument must be connected to the selected figures in the figure brief. Insert each selected figure in the prose using a LaTeX figure environment, path ``../input_files/plots/<filename>``, width 0.48\\textwidth, and ``\\label{{fig:<stem>}}``. Use the recommended caption from the brief (full scientific caption: what is plotted, how, and the takeaway). Cite each figure in the text with Figure \\ref{{fig:...}}.
+- Do not invent extra figures. Do not omit a selected figure.
+- Describe what we have learned from the results and from what the figures actually show
 - Do not write the bibliography
 - Do not create command, e.g. \MBH
 - Do not write subsections titles in capital letters
@@ -284,6 +294,95 @@ Follow these guidelines:
 """)]
 
 
+def figure_analysis_prompt(state, image, filename, existing=None):
+    existing_text = ""
+    if existing:
+        existing_text = f"\nExisting notes for this file:\n{existing}\n"
+    return [
+        SystemMessage(content=f"""You are a {state['writer']} acting as a scientific figure critic."""),
+        HumanMessage(content=[
+            {"type": "text", "text": rf"""Analyze this scientific figure for a preprint. Filename: `{filename}`.
+
+Write a detailed scientific description a paper writer can use BEFORE drafting the manuscript. The bar is arXiv preprint quality, not Nature-perfect: the plot must show useful information (not empty axes, not a placeholder).
+
+Paper results context:
+{state['idea']['Results']}
+{existing_text}
+Respond with ONLY JSON:
+{{
+  "verdict": "ACCEPTABLE" | "DROP",
+  "preprint_ready": true,
+  "scientific_priority": 1,
+  "scientific_purpose": "one-sentence claim",
+  "visual_description": "detailed description of axes, series, trends, comparisons, annotated values",
+  "quantitative_takeaways": ["numbers or trends the paper may cite"],
+  "recommended_caption": "full scientific caption: what is plotted, how, and the takeaway",
+  "paper_placement": "results",
+  "limitations": "what the figure does not show",
+  "issues": []
+}}
+Use DROP if the figure is empty, decorative, or has no claim a referee could use.
+"""},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{image}", "detail": "high"}},
+        ]),
+    ]
+
+
+def results_with_figures_prompt(state, image_payload):
+    """Write Results with figures already placed, grounded in the attached images."""
+    figure_index_lines = "\n".join(
+        f"- `{item['name']}` caption: {item.get('caption', '')}"
+        for item in image_payload
+    )
+    content = [
+        {"type": "text", "text": rf"""You are a {state['writer']}. Write the Results section of a scientific paper in LaTeX. You can SEE the selected figures attached below. Argue from what they actually show (axes, units, curves, comparisons, error bars, annotated values).
+
+Paper title:
+{state['paper']['Title']}
+
+Paper abstract:
+{state['paper']['Abstract']}
+
+Paper introduction:
+{state['paper']['Introduction']}
+
+Paper methods:
+{state['paper']['Methods']}
+
+Paper short results:
+{state['idea']['Results']}
+{figure_brief_block(state)}
+
+Selected figure files:
+{figure_index_lines}
+
+Follow these guidelines:
+- Write in LaTeX. Place each selected figure in the argument where it is needed, not at the end as an afterthought.
+- Use this exact include path: ``../input_files/plots/<filename>``. Width 0.48\\textwidth. Label ``fig:<stem>``. Do not escape underscores in filenames. Captions must be one paragraph with the scientific takeaway.
+- Cite every selected figure in the prose with Figure \\ref{{fig:...}}.
+- Do not invent extra figures. Do not omit a selected figure unless it is clearly empty; in that case drop it and say so in the text.
+- Do not write a conclusions subsection. Do not add citations. Do not create commands such as \\MBH.
+- Subsection titles: first letter capital, not all caps.
+
+Respond in exactly this format:
+
+\\begin{{Results}}
+<Results>
+\\end{{Results}}
+"""}
+    ]
+    for item in image_payload:
+        content.append({"type": "text", "text": f"Figure file: {item['name']}"})
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": f"data:image/png;base64,{item['image']}", "detail": "high"},
+        })
+    return [
+        SystemMessage(content=f"""You are a {state['writer']}"""),
+        HumanMessage(content=content),
+    ]
+
+
 def refine_results_prompt(state):
     return [
         SystemMessage(content=f"""You are a {state['writer']}"""),
@@ -291,8 +390,8 @@ def refine_results_prompt(state):
 
 Your task is to rewrite the text to make it more coherent with the figures and their captions. Follow these rules:
 
-- **Do not remove any figures. All figures must remain in the section**
-- **Preserve every ``\\includegraphics{{...}}`` path exactly** as given (including ``../input_files/plots/...``). Do not shorten paths to bare filenames. Do not escape underscores inside figure filenames. Do not add ``draft`` or change figure widths/heights.
+- You MAY drop a figure that is empty, decorative, or does not support any claim. Do not keep junk plots. Prefer 1-2 strong figures over many weak ones.
+- For every figure you keep, **preserve the ``\\includegraphics{{...}}`` path exactly** as given (including ``../input_files/plots/...``). Do not shorten paths to bare filenames. Do not escape underscores inside figure filenames. Do not add ``draft`` or change figure widths/heights.
 - Add appropriate LaTeX references to the figures using Figure \ref{{fig:...}} syntax
 - Modify or reorganize the text to improve clarity and flow
 - Reorder figures and paragraphs only if it improves the clarity of the text
@@ -300,6 +399,7 @@ Your task is to rewrite the text to make it more coherent with the figures and t
 - Write the text in LaTeX
 - **Do not write subsections titles in capital letters**
 - The first letter of subsection titles should be in capital
+{figure_brief_block(state)}
 
 Results section:
 {state['paper']['Results']}
@@ -333,12 +433,12 @@ def refine_results_visual_prompt(state, image_payload):
 Your task is to rewrite the Results text so that it is tightly and accurately integrated with what the figures **visually show**. You can see the images: use that. For each figure, look at the axes, units, curves, bars, markers, error bars/bands, annotated values, trends and comparisons that are actually visible, and make the prose describe and argue from those real visual features.
 
 Follow these rules:
-- **Do not remove any figures. Every figure currently in the section must remain.**
-- **Preserve every ``\\includegraphics{{...}}`` path exactly** as given (including ``../input_files/plots/...``). Do not shorten paths to bare filenames. Do not escape underscores inside figure filenames. Do not add ``draft`` or change figure widths/heights.
-- Reference every figure in the text using Figure \ref{{fig:...}} matching its existing label.
+- You MAY drop a figure that is empty, decorative, or does not support any claim. Prefer 1-2 strong preprint figures over many weak ones.
+- For every figure you keep, **preserve the ``\\includegraphics{{...}}`` path exactly** as given (including ``../input_files/plots/...``). Do not shorten paths to bare filenames. Do not escape underscores inside figure filenames. Do not add ``draft`` or change figure widths/heights.
+- Reference every kept figure in the text using Figure \ref{{fig:...}} matching its existing label.
 - Make every quantitative or qualitative claim consistent with what is actually visible in the corresponding figure. If the text claims something the figure does not support, correct the text to match the figure.
 - Describe the salient visual content of each figure (e.g. which curve is higher, where a feature/peak/dip is, how the model compares to the baseline or to the uncertainty, the direction of a trend).
-- If a figure looks uninformative or its visible content contradicts the surrounding narrative, keep the figure but adjust the text to honestly reflect what is shown; do not invent features that are not visible.
+- If a figure looks uninformative, drop it rather than inventing features that are not visible.
 - Improve clarity and flow; you may reorder paragraphs/figures only if it improves the argument.
 - Do not remove technical or scientific content. Do not add citations.
 - Write the text in LaTeX. **Do not write subsection titles in capital letters**; the first letter of subsection titles should be capitalized.
@@ -348,6 +448,7 @@ Figures (filename: caption):
 
 Current Results section:
 {state['paper']['Results']}
+{figure_brief_block(state)}
 
 **Respond in exactly this format**:
 
@@ -391,12 +492,13 @@ Paper methods:
 
 Results: 
 {state['paper']['Results']}
+{figure_brief_block(state)}
 
 Follow these guidelines:
 - Write in LaTex
 - Briefly describe what is the problem and how this paper tries to solve it
 - Describe the datasets and methods used
-- Describe the results obtained
+- Describe the results obtained, including what the selected figures actually showed
 - Describe what we have learned from the results and this paper
 - Do not add citations. Citations will be added later on
 - Do not create command, e.g. \MBH
@@ -422,12 +524,12 @@ def caption_prompt(state, image, name=None):
 
 Follow these guidelines:
 
-- Write the caption in LaTeX
-- Describe what the image is showing
+- Write the caption in LaTeX as a full scientific caption (what is plotted, how, and the takeaway)
+- Describe what the image is showing in enough detail that a reader could interpret it without the main text
 - Use the context below to relate the content of the caption to the results section
 - Do not refer to any section or subsection in the text
-- Try to describe what we learn from the image
-- Write the caption to be as short as possible while keeping its content
+- Describe what we learn from the image
+- Do not write a one-line caption if quantitative takeaways are visible
 
 Context:
 {state['idea']['Results']}

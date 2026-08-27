@@ -2,7 +2,7 @@ from langgraph.graph import START, StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 
 from .parameters import GraphState
-from .paper_node import abstract_node, citations_node, conclusions_node, introduction_node, keywords_node, methods_node, plots_node, refine_results, results_node
+from .paper_node import abstract_node, citations_node, conclusions_node, figure_analysis_node, introduction_node, keywords_node, methods_node, refine_results, results_node
 from .reader import preprocess_node
 from .routers import citation_router
 
@@ -17,26 +17,26 @@ def build_graph(mermaid_diagram=False):
 
     # Define nodes: these do the work
     builder.add_node("preprocess_node",   preprocess_node)
+    builder.add_node("figure_analysis_node", figure_analysis_node)
     builder.add_node("abstract_node",     abstract_node)
     builder.add_node("introduction_node", introduction_node)
     builder.add_node("methods_node",      methods_node)
     builder.add_node("results_node",      results_node)
     builder.add_node("conclusions_node",  conclusions_node)
-    builder.add_node("plots_node",        plots_node)
     builder.add_node("refine_results",    refine_results)
     builder.add_node("keywords_node",     keywords_node)
     builder.add_node("citations_node",    citations_node)
     
     # Define edges: these determine how the control flow moves
     builder.add_edge(START,                         "preprocess_node")
-    builder.add_edge("preprocess_node",             "keywords_node")
+    builder.add_edge("preprocess_node",             "figure_analysis_node")
+    builder.add_edge("figure_analysis_node",        "keywords_node")
     builder.add_edge("keywords_node",               "abstract_node")
     builder.add_edge("abstract_node",               "introduction_node")
     builder.add_edge("introduction_node",           "methods_node")
     builder.add_edge("methods_node",                "results_node")
     builder.add_edge("results_node",                "conclusions_node")
-    builder.add_edge("conclusions_node",            "plots_node")
-    builder.add_edge("plots_node",                  "refine_results")
+    builder.add_edge("conclusions_node",            "refine_results")
     builder.add_conditional_edges("refine_results", citation_router)
     builder.add_edge("citations_node",              END)
 

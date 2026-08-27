@@ -90,3 +90,4 @@ class GraphState(TypedDict):
     time: TIME
     writer: str  #determines who is writing the paper. E.g. astrophysicists, biologist
     params: PARAMS #parameters of model
+    figures: dict  # figure brief + selected dossiers, filled before writing

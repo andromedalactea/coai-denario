@@ -21,6 +21,9 @@ OC_GIT="${OC_GIT:-git+https://github.com/andromedalactea/coai-open-coscientist.g
 CMBAGENT_GIT="${CMBAGENT_GIT:-git+https://github.com/andromedalactea/cmbagent.git@main}"
 PANDEXO_SPEC="${PANDEXO_SPEC:-pandexo.engine==3.0.0}"
 PANDEIA_SPEC="${PANDEIA_SPEC:-pandeia.engine==3.0}"
+# Keep 3.0.0 even though GitHub docs now advertise 2026.7: the bind-mounted
+# reference tree is pandeia_data-3.0rc3. 2026.7 also needs PSF_DIR (~4 GiB) and
+# would break POSEIDON's numpy pin if installed into a second env. One venv only.
 
 DEPS_DIR="${DENARIO_ROOT}/.deps"
 CMBAGENT_SRC="${CMBAGENT_SRC:-${DEPS_DIR}/cmbagent}"
@@ -235,6 +238,11 @@ for name in mods:
 if failed:
     raise SystemExit(1)
 print("All bootstrap import checks passed.")
+PY
+  python - <<'PY'
+from denario.pandexo_runtime import install_site_pth
+path = install_site_pth()
+print(f"  PandExo agent hook: {path}")
 PY
 fi
 

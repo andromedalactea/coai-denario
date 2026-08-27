@@ -28,3 +28,5 @@ DOCS_CONTEXT_FILE = "framework_docs_context.md"
 COSCIENTIST_FOLDER = "coscientist"
 COSCIENTIST_BIB_FILE = "bibliography.bib"
 COSCIENTIST_META_FILE = "meta.json"
+FIGURE_DOSSIERS_FILE = "figure_dossiers.json"
+MAX_PAPER_FIGURES = 3

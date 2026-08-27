@@ -148,30 +148,17 @@ def _validate_poseidon_runtime() -> list[str]:
 
 
 def _validate_pandexo_runtime() -> list[str]:
-    """Validate PandExo/Pandeia runtime variables and input directories."""
-    errors: list[str] = []
-    pandeia_refdata = (os.environ.get("pandeia_refdata") or "").strip()
-    pandexo_pysyn = (os.environ.get("PANDEXO_PYSYN_CDBS") or "").strip()
+    """Validate PandExo/Pandeia runtime variables, imports, and a scene smoke test."""
+    from denario.pandexo_runtime import check_pandexo_data_files, install_site_pth, preflight
 
-    if not pandeia_refdata:
-        errors.append("pandeia_refdata is not set.")
-    else:
-        refdata_dir = Path(pandeia_refdata)
-        if not refdata_dir.is_dir():
-            errors.append(f"pandeia_refdata is not a valid directory: {pandeia_refdata}")
-        elif not (refdata_dir / "VERSION_PSF").is_file():
-            errors.append(f"Missing VERSION_PSF under pandeia_refdata: {refdata_dir / 'VERSION_PSF'}")
-
-    if not pandexo_pysyn:
-        errors.append("PANDEXO_PYSYN_CDBS is not set.")
-    elif not Path(pandexo_pysyn).is_dir():
-        errors.append(f"PANDEXO_PYSYN_CDBS is not a valid directory: {pandexo_pysyn}")
-    else:
-        trds = Path(pandexo_pysyn)
-        for subdir in ("grid", "comp", "mtab"):
-            if not (trds / subdir).is_dir():
-                errors.append(f"Missing PandExo synphot subdir: {trds / subdir}")
-
+    install_site_pth()
+    errors = check_pandexo_data_files()
+    if errors:
+        return errors
+    try:
+        preflight(full_run=os.environ.get("PANDEXO_FULL_SMOKE", "").strip() in {"1", "true", "yes"})
+    except Exception as exc:
+        errors.append(str(exc))
     return errors
 
 
@@ -489,7 +476,7 @@ def main() -> None:
         paper_only = os.getenv("PAPER_ONLY", "").strip().lower() in ("1", "true", "yes")
         if paper_only:
             print("[log] PAPER_ONLY=1: skipping idea/methods/results; resuming paper generation.")
-            print("[log] Existing paper/temp/*.tex sections will be reused; plots_node resumes next.")
+            print("[log] Existing paper/temp/*.tex sections will be reused; figure_analysis_node runs first.")
         else:
             if not idea_file.exists():
                 print(f"[log] Missing {idea_file.name}; generating idea.")
@@ -516,10 +503,10 @@ def main() -> None:
                                 plan_reviewer_model=DEFAULT_LLM,
                                 orchestration_model=DEFAULT_LLM,
                                 formatter_model=DEFAULT_LLM,
-                                # Vision model that *looks* at every generated figure and
-                                # sends the engineer back to fix the plotting code when a
-                                # plot is not at publication rendering quality (empty axes,
-                                # missing bars, unreadable labels, wrong scale, ...).
+                                # Scientific figure critic (gpt-5.6-luna): looks at
+                                # every generated figure. Empty/useless plots are
+                                # treated like errors (retry or drop). Prefer 1-2
+                                # preprint-quality figures over many weak ones.
                                 # DeepSeek V4 Flash is text-only; keep a vision model here.
                                 plot_reviewer_model=VISION_LLM,
                                 restart_at_step=restart_at_step,
@@ -529,10 +516,11 @@ def main() -> None:
                 raise SystemExit(f"[abort] get_results failed — not generating paper: {exc}") from exc
             den.show_results()
 
-        # plots_node / refine_results send figure images to the LLM. DeepSeek V4 Flash
-        # is text-only and returns 404 "No endpoints found that support image input".
-        # Always use the vision model for paper generation (written sections are
-        # skipped automatically when paper/temp/*.tex already exist).
+        # figure_analysis_node / results_with_figures / refine_results send figure
+        # images to the LLM. DeepSeek V4 Flash is text-only and returns 404
+        # "No endpoints found that support image input". Always use the vision
+        # model for paper generation (written sections are skipped automatically
+        # when paper/temp/*.tex already exist).
         # get_paper() itself refuses Partial Results / failed experiments.
         try:
             den.get_paper(journal=Journal.AAS, llm=VISION_LLM, add_citations=False)

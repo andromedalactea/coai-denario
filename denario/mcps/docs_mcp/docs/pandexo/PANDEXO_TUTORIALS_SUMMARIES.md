@@ -3,6 +3,11 @@
 Use this file as lightweight routing context before opening full PandExo docs.
 All linked files are retrievable with `framework="pandexo"`.
 
+## 0. [PandExo COAI runtime (copy-paste API)](pandexo_coai_runtime.md)
+
+- **document_id:** `pandexo_coai_runtime` (or `.md`)
+- **What it covers:** env vars, `load_exo_dict` / `run_pandexo`, phoenix star + constant planet validation snippet. Read this first.
+
 ## Official sources
 
 - Repository: <https://github.com/natashabatalha/PandExo>

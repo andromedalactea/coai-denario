@@ -29,4 +29,4 @@ Here is a description of the columns in the csv file:
 'phi_jl': Azimuthal angle between the total and orbital angular momentum (called spin azimuth)
 'log_likelihood': Log-likelihood of the samples
 
-Use state-of-the-art methods to analyze the data. For every step, make plots and save the data you generate, as it may be used for other steps. When writing the code, write some lines to indicate whether the execution was successful or not. Join plots that are similar. Do not create dummy data. Do not include more than 10 figures in the paper. You have access to 8 cpus; for computationally heavy tasks, try to use all of them.
+Use state-of-the-art methods to analyze the data. Save intermediate data products as needed for later steps. Make at most 1–3 preprint-quality figures (join similar views into multi-panel plots); do not plot every step. When writing the code, write some lines to indicate whether the execution was successful or not. Do not create dummy data. You have access to 8 cpus; for computationally heavy tasks, try to use all of them.

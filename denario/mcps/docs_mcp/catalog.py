@@ -48,7 +48,10 @@ FRAMEWORKS: dict[str, FrameworkConfig] = {
         docs_dir=DOCS_ROOT / "pandexo",
         enabled=True,
         description="JWST/HST observational simulation workflows and noise modeling.",
-        summary_document_ids=("PANDEXO_TUTORIALS_SUMMARIES.md",),
+        summary_document_ids=(
+            "PANDEXO_TUTORIALS_SUMMARIES.md",
+            "pandexo_coai_runtime.md",
+        ),
     ),
     "vulcan": FrameworkConfig(
         key="vulcan",

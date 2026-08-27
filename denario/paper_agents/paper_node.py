@@ -1,6 +1,7 @@
 from langchain_core.runnables import RunnableConfig
 import random
 import base64
+import json
 import time
 from pathlib import Path
 from tqdm import tqdm
@@ -10,11 +11,19 @@ import fitz  # PyMuPDF
 import cmbagent
 
 from .parameters import GraphState
-from .prompts import abstract_prompt, abstract_reflection, caption_prompt, clean_section_prompt, conclusions_prompt, introduction_prompt, introduction_reflection, keyword_prompt, methods_prompt, plot_prompt, references_prompt, refine_results_prompt, refine_results_visual_prompt, results_prompt, cmbagent_keywords_prompt
+from .prompts import abstract_prompt, abstract_reflection, caption_prompt, clean_section_prompt, conclusions_prompt, figure_analysis_prompt, introduction_prompt, introduction_reflection, keyword_prompt, methods_prompt, plot_prompt, references_prompt, refine_results_prompt, refine_results_visual_prompt, results_prompt, results_with_figures_prompt, cmbagent_keywords_prompt
 from .tools import json_parser3, LaTeX_checker, clean_section, extract_latex_block, LLM_call, temp_file, check_images_in_text
 from .literature import process_tex_file_with_references, process_tex_with_fixed_bibliography
 from .latex import compile_latex, save_paper, save_bib, process_bib_file, compile_tex_document, fix_latex, fix_percent, normalize_includegraphics_paths
-from ..config import INPUT_FILES, PLOTS_FOLDER, COSCIENTIST_FOLDER, COSCIENTIST_BIB_FILE, COSCIENTIST_META_FILE
+from ..config import INPUT_FILES, PLOTS_FOLDER, COSCIENTIST_FOLDER, COSCIENTIST_BIB_FILE, COSCIENTIST_META_FILE, FIGURE_DOSSIERS_FILE
+from .figure_context import (
+    apply_paper_review,
+    curate_state_figures,
+    dossier_is_thin,
+    empty_figures_state,
+    format_figure_brief,
+    plots_dir_from_state,
+)
 from langchain_core.messages import HumanMessage
 
 
@@ -248,6 +257,8 @@ def methods_node(state: GraphState, config: RunnableConfig):
                         reflection_fn=None)
 
 def results_node(state: GraphState, config: RunnableConfig):
+    if (state.get("figures") or {}).get("dossiers"):
+        return results_with_figures_node(state, config)
     return section_node(state, config, section_name="Results",
                         prompt_fn=results_prompt,
                         reflection_fn=None)
@@ -271,6 +282,173 @@ def image_to_base64(image_path):
     else:
         raise ValueError(f"Unsupported image file: {image_path}")
     return base64.b64encode(data).decode('utf-8')
+
+
+def figure_analysis_node(state: GraphState, config: RunnableConfig):
+    """Curate plots and build a scientific figure brief before any section is written."""
+    print("Analyzing figures".ljust(33, "."), end="", flush=True)
+    f_temp = Path(f"{state['files']['Temp']}/figure_dossiers.json")
+    figures = dict(state.get("figures") or empty_figures_state())
+
+    if f_temp.exists():
+        cached = temp_file(state, f_temp, "read", json_file=True) or {}
+        if isinstance(cached, list):
+            dossiers = cached
+            brief = ""
+        elif isinstance(cached, dict):
+            dossiers = cached.get("dossiers") or []
+            brief = cached.get("brief") or ""
+        else:
+            dossiers = []
+            brief = ""
+        if not isinstance(dossiers, list):
+            dossiers = []
+        if not brief:
+            brief = format_figure_brief(dossiers)
+        figures = {"brief": brief, "dossiers": dossiers}
+        state["files"]["num_plots"] = len(dossiers)
+        print("Found on figure_dossiers.json", end="", flush=True)
+    else:
+        plots_dir = plots_dir_from_state(state)
+        dossiers = curate_state_figures(state)
+        enriched = []
+        for item in dossiers:
+            name = item.get("filename")
+            path = plots_dir / name if name else None
+            if path is None or not path.is_file():
+                continue
+            if not dossier_is_thin(item):
+                enriched.append(item)
+                continue
+            try:
+                image = image_to_base64(path)
+                prompt = figure_analysis_prompt(state, image, name, existing=item)
+                state, result = LLM_call(prompt, state)
+                try:
+                    parsed = json_parser3(result)
+                except Exception:
+                    parsed = result
+                reviewed = apply_paper_review(name, parsed, previous=item)
+            except Exception as exc:
+                print(f" [warn] figure analysis failed for {name}: {exc}", end="", flush=True)
+                reviewed = item
+            if str(reviewed.get("verdict") or "").upper() == "DROP":
+                print(f" [drop {name}]", end="", flush=True)
+                continue
+            merged = dict(item)
+            for key in (
+                "scientific_purpose",
+                "visual_description",
+                "quantitative_takeaways",
+                "recommended_caption",
+                "paper_placement",
+                "limitations",
+                "scientific_priority",
+            ):
+                if reviewed.get(key):
+                    merged[key] = reviewed[key]
+            if str(item.get("verdict") or "").upper() == "ACCEPTABLE" or str(reviewed.get("verdict") or "").upper() == "ACCEPTABLE":
+                merged["verdict"] = "ACCEPTABLE"
+                merged["preprint_ready"] = True
+            elif reviewed.get("preprint_ready") is False:
+                print(f" [drop {name}]", end="", flush=True)
+                continue
+            merged["filename"] = name
+            enriched.append(merged)
+
+        brief = format_figure_brief(enriched)
+        figures = {"brief": brief, "dossiers": enriched}
+        state["files"]["num_plots"] = len(enriched)
+        temp_file(
+            state,
+            f_temp,
+            "write",
+            {"brief": brief, "dossiers": enriched},
+            json_file=True,
+        )
+        try:
+            (plots_dir / FIGURE_DOSSIERS_FILE).write_text(
+                json.dumps(enriched, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    minutes, seconds = divmod(time.time() - state["time"]["start"], 60)
+    print(" |  done ", end="")
+    print(f"{state['tokens']['ti']} {state['tokens']['to']} [{int(minutes)}m {int(seconds)}s]")
+    return {
+        "figures": figures,
+        "files": state["files"],
+        "tokens": state["tokens"],
+        "paper": state.get("paper", {}),
+    }
+
+
+def results_with_figures_node(state: GraphState, config: RunnableConfig):
+    """Write Results with selected figures already placed in the first draft."""
+    print("Writing Results (with figures)".ljust(33, "."), end="", flush=True)
+    f_temp = Path(f"{state['files']['Temp']}/Results_with_figures.tex")
+    plots_dir = plots_dir_from_state(state)
+    dossiers = (state.get("figures") or {}).get("dossiers") or []
+
+    payload = []
+    images_for_check = {}
+    for index, item in enumerate(dossiers):
+        name = item.get("filename")
+        path = plots_dir / name if name else None
+        if path is None or not path.is_file():
+            continue
+        try:
+            image = image_to_base64(path)
+        except Exception:
+            continue
+        caption = item.get("recommended_caption") or item.get("caption") or ""
+        payload.append({"name": name, "caption": caption, "image": image})
+        images_for_check[f"image{index}"] = {"name": name, "caption": caption}
+
+    if f_temp.exists():
+        state["paper"]["Results"] = temp_file(state, f_temp, "read")
+        print("Found on Results_with_figures.tex", end="", flush=True)
+    else:
+        for attempt in range(3):
+            print(f"{attempt} ", end="", flush=True)
+            if payload:
+                prompt = results_with_figures_prompt(state, payload)
+            else:
+                prompt = results_prompt(state)
+            state, result = LLM_call(prompt, state)
+            section_text = extract_latex_block(state, result, "Results")
+            section_text = LaTeX_checker(state, section_text)
+            state["paper"]["Results"] = clean_section(section_text, "Results")
+            state["paper"]["Results"] = normalize_includegraphics_paths(
+                state["paper"]["Results"], plots_dir
+            )
+            if not images_for_check or check_images_in_text(state, images_for_check):
+                break
+        else:
+            if images_for_check:
+                raise RuntimeError(
+                    "Unable to put the selected images in Results after three attempts"
+                )
+
+        temp_file(state, f_temp, "write", state["paper"]["Results"])
+        if not compile_tex_document(state, f_temp, state["files"]["Temp"]):
+            state["latex"]["section_to_fix"] = "Results"
+            state, fixed = fix_latex(state, f_temp)
+            state["paper"]["Results"] = normalize_includegraphics_paths(
+                state["paper"]["Results"], plots_dir
+            )
+
+    save_paper(state, state["files"]["Paper_v1"])
+    minutes, seconds = divmod(time.time() - state["time"]["start"], 60)
+    print(" |  done ", end="")
+    print(f"{state['tokens']['ti']} {state['tokens']['to']} [{int(minutes)}m {int(seconds)}s]")
+    return {
+        "paper": {**state["paper"], "Results": state["paper"]["Results"]},
+        "tokens": state["tokens"],
+        "figures": state.get("figures") or empty_figures_state(),
+    }
 
 
 def plots_node(state: GraphState, config: RunnableConfig):
@@ -386,29 +564,33 @@ def plots_node(state: GraphState, config: RunnableConfig):
 def _load_figure_payload(state, max_images: int = 25):
     """Collect (name, caption, base64 image) for figures used in the paper.
 
-    Captions were produced by the vision model in ``plots_node`` and stored in
-    the ``plots_*.json`` temp files. We pair each caption with the actual image
-    bytes from the plots folder so the refine step can *see* the figures, not
-    just read their captions. Returns ``[]`` on any problem so the caller can
-    fall back to the text-only refinement.
+    Prefer the curated dossiers produced by ``figure_analysis_node``. Fall back
+    to ``plots_*.json`` captions from older runs. Returns ``[]`` on any problem
+    so the caller can fall back to the text-only refinement.
     """
     try:
-        temp_dir = Path(state['files']['Temp'])
-        plots_dir = Path(
-            f"{state['files']['Folder']}/{INPUT_FILES}/{state['files']['Plots']}"
-        )
-
-        # Gather captions keyed by image filename from all plots_*.json batches.
+        plots_dir = plots_dir_from_state(state)
         captions = {}
-        for f_json in sorted(temp_dir.glob("plots_*.json")):
-            try:
-                batch = temp_file(state, f_json, 'read', json_file=True)
-            except Exception:
-                continue
-            for value in (batch or {}).values():
-                name = value.get('name')
-                if name:
-                    captions[name] = value.get('caption', '')
+        dossiers = (state.get("figures") or {}).get("dossiers") or []
+        for item in dossiers:
+            name = item.get("filename")
+            if name:
+                captions[name] = (
+                    item.get("recommended_caption")
+                    or item.get("caption")
+                    or ""
+                )
+        if not captions:
+            temp_dir = Path(state["files"]["Temp"])
+            for f_json in sorted(temp_dir.glob("plots_*.json")):
+                try:
+                    batch = temp_file(state, f_json, "read", json_file=True)
+                except Exception:
+                    continue
+                for value in (batch or {}).values():
+                    name = value.get("name")
+                    if name:
+                        captions[name] = value.get("caption", "")
 
         payload = []
         for name, caption in captions.items():
@@ -417,9 +599,9 @@ def _load_figure_payload(state, max_images: int = 25):
                 continue
             try:
                 payload.append({
-                    'name': name,
-                    'caption': caption,
-                    'image': image_to_base64(img_path),
+                    "name": name,
+                    "caption": caption,
+                    "image": image_to_base64(img_path),
                 })
             except Exception:
                 continue

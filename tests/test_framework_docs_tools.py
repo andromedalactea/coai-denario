@@ -52,6 +52,17 @@ def test_direct_functions_return_real_docs():
     listing = list_framework_documents("poseidon")
     assert "POSEIDON_FORWARD_TUTORIALS_SUMMARIES" in listing
     assert "transmission_terrestrial" in listing
+    assert "poseidon_coai_runtime" in listing
+
+    runtime = read_framework_documentation("poseidon", "poseidon_coai_runtime")
+    assert "create_star(R_s, T_eff, log_g, Met)" in runtime
+    assert "Could not read" not in runtime
+
+    pandexo_listing = list_framework_documents("pandexo")
+    assert "pandexo_coai_runtime" in pandexo_listing
+    pandexo_runtime = read_framework_documentation("pandexo", "pandexo_coai_runtime")
+    assert "type='constant'" in pandexo_runtime or "type = 'constant'" in pandexo_runtime
+    assert "Could not read" not in pandexo_runtime
 
     doc = read_framework_documentation("poseidon", "transmission_terrestrial")
     assert doc.lower().count("terrestrial") > 0

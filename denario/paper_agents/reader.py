@@ -9,7 +9,7 @@ from langchain_anthropic import ChatAnthropic
 
 from .parameters import GraphState
 from .latex_presets import journal_dict
-from ..config import INPUT_FILES, IDEA_FILE, METHOD_FILE, RESULTS_FILE, PAPER_FOLDER, PLOTS_FOLDER, LaTeX_DIR
+from ..config import INPUT_FILES, IDEA_FILE, METHOD_FILE, RESULTS_FILE, PAPER_FOLDER, PLOTS_FOLDER, LaTeX_DIR, FIGURE_DOSSIERS_FILE
 from ..utils import build_chat_openai
 
 
@@ -149,31 +149,41 @@ def preprocess_node(state: GraphState, config: RunnableConfig):
         if not(os.path.exists(f_in)):
             os.system(f"cp {LaTeX_DIR}/{f} {state['files']['Temp']}")
 
+    _PLOT_EXTS = {".png", ".jpg", ".jpeg", ".pdf", ".svg", ".gif"}
+
+    def _is_plot_file(path: Path) -> bool:
+        return (
+            path.is_file()
+            and path.name not in {".DS_Store", FIGURE_DOSSIERS_FILE}
+            and path.suffix.lower() in _PLOT_EXTS
+        )
+
     # deal with repeated plots
     plots_dir    = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{state['files']['Plots']}")
+    plots_dir.mkdir(parents=True, exist_ok=True)
     repeated_dir = Path(f"{plots_dir}_repeated")
 
     # Walk through all plot files
     hash_dict = {}  # create hash dictionary
     for file in plots_dir.iterdir():
-        if file.is_file():
+        if not _is_plot_file(file):
+            continue
 
-            # Compute hash
-            with open(file, "rb") as f:
-                file_hash = hashlib.md5(f.read()).hexdigest()
-    
-            if file_hash in hash_dict:
-                repeated_dir.mkdir(exist_ok=True)
-                # This is a repeated file: copy it to repeated_plots
-                print(f"Repeated: {file.name} (same as {hash_dict[file_hash].name})")
-                shutil.move(file, repeated_dir / file.name)
-            else:
-                hash_dict[file_hash] = file
+        # Compute hash
+        with open(file, "rb") as f:
+            file_hash = hashlib.md5(f.read()).hexdigest()
+
+        if file_hash in hash_dict:
+            repeated_dir.mkdir(exist_ok=True)
+            # This is a repeated file: copy it to repeated_plots
+            print(f"Repeated: {file.name} (same as {hash_dict[file_hash].name})")
+            shutil.move(file, repeated_dir / file.name)
+        else:
+            hash_dict[file_hash] = file
 
     # get the number of plots in the project
     folder_path = Path(f"{state['files']['Folder']}/{INPUT_FILES}/{state['files']['Plots']}")
-    files = [f for f in folder_path.iterdir()
-         if f.is_file() and f.name != '.DS_Store']
+    files = [f for f in folder_path.iterdir() if _is_plot_file(f)]
     state['files']['num_plots'] = len(files)
 
     return {**state,
@@ -185,5 +195,6 @@ def preprocess_node(state: GraphState, config: RunnableConfig):
             "idea": idea,
             "paper": {**state['paper'], "summary": ""},
             "time": state['time'],
+            "figures": {"brief": "", "dossiers": []},
     }
 

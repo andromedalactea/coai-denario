@@ -158,10 +158,18 @@ def select_documents_for_framework(framework: str, research_text: str, max_docum
 
     text = research_text.lower()
     if framework == "poseidon":
-        selected.extend(["transmission_basic", "emission_basic"])
+        selected.extend(["poseidon_coai_runtime", "transmission_basic", "emission_basic"])
         for keywords, docs in POSEIDON_KEYWORD_DOCS:
             if any(keyword in text for keyword in keywords):
                 selected.extend(docs)
+    elif framework == "pandexo":
+        selected.extend(
+            [
+                "pandexo_coai_runtime",
+                "jwst_running_pandexo",
+                "pandexo_jwst_workflow",
+            ]
+        )
     elif framework == "photochem":
         selected.extend(
             [
